@@ -180,15 +180,22 @@ class PageWhileInstalling(unittest.TestCase):
         self.assertIn("$('#l3').textContent = ''   // the line under the bar says what happens and how long", PAGE)
 
     def test_wait_screen_cleanup(self):
-        # try-wizard#376: one title, no Change brain while waiting, status line with time left, Tailscale link, facts.
+        # try-wizard#376 + Miguel 8 Dec: one title, the bar, one short line (time left), one optional Tailscale card;
+        # no Change brain, no rotating facts, no disabled Continue while waiting.
         wait = PAGE.split("function waitForWizardOS()", 1)[1].split("\n}", 1)[0]
         self.assertIn("$('#back3').classList.add('hidden')", wait)
         self.assertIn("Getting ${state.name || 'your Wizard'} ready…", wait)
         self.assertIn("waitExtras(true)", wait)
+        extras = PAGE.split("function waitExtras(on) {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("$('#next3').classList.toggle('hidden', on)", extras)
+        self.assertIn("$('#h3').after($('#installLine')); else $('main.card > .top').after($('#installLine'))", extras)
         self.assertIn('href="https://login.tailscale.com/start" target="_blank"', PAGE)
+        self.assertIn("While you wait: create your free Tailscale account", PAGE)
+        self.assertNotIn("WAIT_FACTS", PAGE)
         self.assertIn("min left`", PAGE)
-        self.assertIn("'a few minutes'", PAGE)
-        self.assertIn("8000)", PAGE)
+        self.assertIn("'a few minutes left'", PAGE)
+        line = PAGE.split("function statusLine(what, fraction) {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("return etaWords(fraction) || what", line)
 
     def test_install_line_is_one_stable_line_that_never_goes_back(self):
         css = PAGE.split(".installline {", 1)[1].split("}", 1)[0]
