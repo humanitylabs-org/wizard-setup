@@ -174,9 +174,21 @@ class PageWhileInstalling(unittest.TestCase):
             self.assertLessEqual(len(text.split()), 12)
 
     def test_waiting_card_is_quiet(self):
-        # The bar above says how long; the card says nothing that could contradict it (Miguel, 7 Dec).
+        # The line under the bar says what happens and how long; the card says nothing that could contradict it.
         self.assertNotIn("Almost done", PAGE)
-        self.assertIn("$('#l3').textContent = ''   // the bar above already says how long", PAGE)
+        self.assertNotIn("Almost ready", PAGE)
+        self.assertIn("$('#l3').textContent = ''   // the line under the bar says what happens and how long", PAGE)
+
+    def test_wait_screen_cleanup(self):
+        # try-wizard#376: one title, no Change brain while waiting, status line with time left, Tailscale link, facts.
+        wait = PAGE.split("function waitForWizardOS()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("$('#back3').classList.add('hidden')", wait)
+        self.assertIn("Getting ${state.name || 'your Wizard'} ready…", wait)
+        self.assertIn("waitExtras(true)", wait)
+        self.assertIn('href="https://login.tailscale.com/start" target="_blank"', PAGE)
+        self.assertIn("min left`", PAGE)
+        self.assertIn("'a few minutes'", PAGE)
+        self.assertIn("8000)", PAGE)
 
     def test_install_line_is_one_stable_line_that_never_goes_back(self):
         css = PAGE.split(".installline {", 1)[1].split("}", 1)[0]

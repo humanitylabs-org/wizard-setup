@@ -34,6 +34,12 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
   .installline .bar { height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; margin-bottom: 6px; }
   .installline .bar i { display: block; height: 100%; width: 0; background: var(--accent2); transition: width .8s; }
+  /* The wait (try-wizard#376): a rotating fact about Wizard and an optional Tailscale account link. */
+  .waitextras { margin: 22px 0 0; text-align: center; }
+  .waitextras .fact { color: var(--dim); font-size: 14px; line-height: 1.5; min-height: 21px; margin: 0 0 14px; transition: opacity .4s; }
+  .waitextras .fact.fade { opacity: 0; }
+  .waitextras a { color: var(--dim); font-size: 13px; text-decoration: underline; text-underline-offset: 2px; }
+  .waitextras a:hover { color: inherit; }
   h1 { font-size: 28px; font-weight: 650; margin: 0 0 8px; letter-spacing: -.2px; }
   p.lead { color: var(--dim); margin: 0 0 26px; line-height: 1.5; font-size: 15px; }
   p.lead:empty { display: none; }
@@ -285,11 +291,15 @@
   <!-- 3. Verify -->
   <section data-step="3" class="hidden">
     <div class="orb busy" id="orb3"></div>
-    <h1 class="center" id="h3">Waking <span class="wname">your Wizard</span>…</h1>
+    <h1 class="center" id="h3">Getting <span class="wname">your Wizard</span> ready…</h1>
     <p class="lead center" id="l3">Checking that it answers.</p>
     <div class="bubble hidden" id="reply"></div>
     <div class="err center" id="err3"></div>
     <details class="why hidden" id="why3"><summary>Details</summary><p id="why3Text"></p></details>
+    <div class="waitextras hidden" id="waitExtras">
+      <p class="fact" id="waitFact"></p>
+      <a href="https://login.tailscale.com/start" target="_blank" rel="noopener" id="tailscaleLink">Create your free Tailscale account now (you'll need it to use <span class="wname">your Wizard</span> on your phone)</a>
+    </div>
     <div class="actions"><button class="ghost" id="back3" data-back="2">Change brain</button><button class="primary" id="next3" disabled>Continue</button></div>
   </section>
 
@@ -359,13 +369,79 @@ let pf = { on: false }
 // and hands them to WizardOS's setup once it is ready, then opens this page from WizardOS itself.
 let preboot = false
 let installShown = 0
+// The status line under the bar (try-wizard#376): what happens now and roughly how long is left, estimated from how
+// fast the bar actually moved over the last couple of minutes, in whole minutes; "a few minutes" while unsure.
+const etaSamples = []
+function etaWords(fraction) {
+  const now = Date.now()
+  etaSamples.push([now, fraction])
+  while (etaSamples.length > 2 && now - etaSamples[0][0] > 120000) etaSamples.shift()
+  if (fraction >= 0.995) return ''
+  const [t0, f0] = etaSamples[0]
+  const rate = (fraction - f0) / ((now - t0) / 1000)
+  if (now - t0 < 20000 || !(rate > 0)) return 'a few minutes'
+  const min = (1 - fraction) / rate / 60
+  if (min > 45) return 'a few minutes'
+  if (min < 1.5) return 'about a minute left'
+  return `about ${Math.round(min)} min left`
+}
+function statusLine(what, fraction) {
+  const eta = etaWords(fraction)
+  return [what, eta].filter(Boolean).join(' · ')
+}
 window.wizardInstall = (fraction, line) => {
   if (!preboot) return
   $('#installLine').classList.remove('hidden')
   // One bar across download, unpack, update and start: it only ever moves forward.
   installShown = Math.max(installShown, Math.max(0, Math.min(1, Number(fraction) || 0)))
   $('#installBar').style.width = `${Math.round(installShown * 1000) / 10}%`
-  $('#installText').textContent = line || ''   // only the bar while it installs; words only when the Mac hands over
+  $('#installText').textContent = statusLine(line || '', installShown)
+}
+
+// Local voice in WizardOS (try-wizard#376): its install shows on this same line (the Mac no longer shows its own bar
+// under setup). Only while it gets ready; a failure is the Mac's (it offers Retry).
+let voiceTimer = null
+let voiceShown = 0
+async function pollVoice() {
+  let v = null
+  try { v = await api('/api/voice/status') } catch {}
+  if (!v || v.state !== 'preparing') {
+    if (v && v.state !== 'preparing') { clearInterval(voiceTimer); voiceTimer = null }
+    $('#installLine').classList.add('hidden'); return
+  }
+  const total = Number(v.total) || 0, got = Number(v.downloaded) || 0
+  const downloading = total > 0 && got > 0 && got < total
+  // Downloading the model is most of it: the bar follows its bytes, the rest of the install the last stretch.
+  const fraction = downloading ? 0.1 + 0.8 * (got / total) : got >= total && total > 0 ? 0.92 : 0.05
+  voiceShown = Math.max(voiceShown, fraction)
+  $('#installLine').classList.remove('hidden')
+  $('#installBar').style.width = `${Math.round(voiceShown * 1000) / 10}%`
+  $('#installText').textContent = statusLine(downloading ? 'Installing local voice' : (v.stage || 'Installing local voice'), voiceShown)
+}
+function watchVoice() {
+  if (preboot || voiceTimer || state.done) return
+  pollVoice(); voiceTimer = setInterval(pollVoice, 3000)
+}
+
+// The wait (try-wizard#376): one line at a time about what Wizard is, every 8 seconds.
+const WAIT_FACTS = [
+  'Wizard is your own private AI. It runs on your Mac and works for you.',
+  'Wizard is your own cloud: your files, photos and notes stay with you.',
+  'Wizard brings all your messages into one inbox.',
+  'Wizard has an app manager: add apps for the jobs you want done.',
+]
+let factTimer = null
+let factAt = 0
+function waitExtras(on) {
+  $('#waitExtras').classList.toggle('hidden', !on)
+  if (!on) { clearInterval(factTimer); factTimer = null; return }
+  if (factTimer) return
+  $('#waitFact').textContent = WAIT_FACTS[factAt % WAIT_FACTS.length]
+  factTimer = setInterval(() => {
+    const el = $('#waitFact')
+    el.classList.add('fade')
+    setTimeout(() => { factAt += 1; el.textContent = WAIT_FACTS[factAt % WAIT_FACTS.length]; el.classList.remove('fade') }, 400)
+  }, 8000)
 }
 
 // One onboarding on two devices (try-wizard#342): the owner's phone opens this same page on the Wizard's private
@@ -396,6 +472,7 @@ function show(step, opts = {}) {
   // Say where the owner is, so the other device follows (try-wizard#342). A step this page only followed is not news.
   if (!opts.follow && !preboot) api('/api/step', { method: 'POST', body: JSON.stringify({ step: String(step), by: ME }) }).then((s) => { followedAt = Math.max(followedAt, s.stepAt || 0) }).catch(() => {})
   // Following the other device to Waking: that device runs the check; this one shows it and its answer.
+  if (step !== 3) waitExtras(false)
   if (step === 3 && opts.follow) wakingElsewhere()
   else if (step === 3) verify()
   if (step === 'bring') bringEnter(); else bringLeave()
@@ -722,13 +799,13 @@ $('#next2').addEventListener('click', async () => {
 async function verify() {
   if (preboot) { waitForWizardOS(); return }
   $('#orb3').className = 'orb busy'; $('#reply').classList.add('hidden'); $('#err3').textContent = ''
-  $('#why3').classList.add('hidden'); $('#why3').open = false; $('#back3').classList.remove('hidden')
-  $('#h3').innerHTML = `Waking ${state.name || 'your Wizard'}…`; $('#l3').textContent = 'Checking that it answers.'
+  // One title for the whole wait and no Change brain while it runs (try-wizard#376): it comes back on a problem.
+  $('#why3').classList.add('hidden'); $('#why3').open = false; $('#back3').classList.add('hidden')
+  $('#h3').textContent = `Getting ${state.name || 'your Wizard'} ready…`; $('#l3').textContent = ''
   $('#next3').textContent = 'Continue'; $('#next3').onclick = null; $('#next3').disabled = true
-  // A ChatGPT plan without the default model makes setup try the next ones, a restart each (about a minute).
-  const slow = setTimeout(() => { $('#l3').textContent = 'Still checking. This can take a minute.' }, 15000)
+  waitExtras(true)
   try {
-    const data = await api('/api/verify', { method: 'POST' }).finally(() => clearTimeout(slow))
+    const data = await api('/api/verify', { method: 'POST' }).finally(() => { waitExtras(false); $('#back3').classList.remove('hidden') })
     $('#orb3').className = 'orb ok'
     $('#h3').textContent = `${state.name || 'Your Wizard'} is awake`
     $('#l3').textContent = ''   // the reply speaks for itself
@@ -800,10 +877,12 @@ function wokeElsewhere() {
 // as soon as WizardOS is ready. The brain can still be changed meanwhile.
 function waitForWizardOS() {
   $('#orb3').className = 'orb busy'; $('#reply').classList.add('hidden'); $('#err3').textContent = ''
-  $('#why3').classList.add('hidden'); $('#back3').classList.remove('hidden')
+  // No Change brain here (try-wizard#376): the brain can be changed later in Settings.
+  $('#why3').classList.add('hidden'); $('#back3').classList.add('hidden')
   $('#h3').textContent = `Getting ${state.name || 'your Wizard'} ready…`
-  $('#l3').textContent = ''   // the bar above already says how long (Miguel, 7 Dec)
+  $('#l3').textContent = ''   // the line under the bar says what happens and how long
   $('#next3').textContent = 'Continue'; $('#next3').onclick = null; $('#next3').disabled = true
+  waitExtras(true)
 }
 
 // "until 3:47 PM" (today) or "until Tue 9 Dec, 3:47 PM", in the Mac's own time; '' when the provider didn't say.
@@ -1171,6 +1250,7 @@ $$('[data-back]').forEach((b) => b.addEventListener('click', () => {
   if (!preboot && state.step && reachable(shared)) show(shared, { here: true })
   else show(state.brain && state.verified ? afterWake() : state.brain ? 3 : state.name ? 2 : 1, { here: true })
   if (!preboot) setInterval(follow, FOLLOW_MS)
+  watchVoice()
 })()
 
 // Follow the other device (try-wizard#342): every FOLLOW_MS this page reads the Wizard's setup and goes to the step the
