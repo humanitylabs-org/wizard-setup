@@ -93,7 +93,7 @@ class PhoneOnTheWizardsOwnTailscale(unittest.TestCase):
             patch.object(server, "WAM", str(root / "wam")),
             patch.object(server, "SHELL_PORT_CMD", str(port)),
             patch.object(server, "_as_root", lambda args: args),
-            patch.object(server, "_box", {"up": None, "up_at": 0.0, "up_error": None, "links": None, "links_at": 0.0}),
+            patch.object(server, "_box", {"up": None, "up_at": 0.0, "up_error": None, "links": None, "links_at": -float("inf")}),
             patch.object(server, "open_on_mac", side_effect=lambda url: self.opened.append(url) or True),
         ]
         for p in self.patches:
