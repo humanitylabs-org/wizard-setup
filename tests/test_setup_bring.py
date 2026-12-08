@@ -139,6 +139,39 @@ class BringStep(unittest.TestCase):
         self.assertIn("bring-pack hermes", self.mac.asked)
         self.assertEqual(self.mac.packing, ["hermes"])
 
+    def test_found_apps_pass_only_as_apps(self):
+        # try-wizard#373: the Mac finds the ChatGPT and Claude apps by bundle id; only those two ids, marked as apps.
+        self.mac.found = [{"id": "chatgpt", "label": "ChatGPT", "app": True}, {"id": "claude", "label": "Claude", "app": True},
+                          {"id": "claude", "label": "Claude"}, {"id": "gemini", "label": "Gemini", "app": True},
+                          {"id": "hermes", "label": "Hermes", "folder": "~/.hermes", "items": [{"kind": "skill", "name": "watering"}]}]
+        async def scenario(c):
+            return await (await c.get("/api/bring")).json()
+        body = self.run_client(scenario)
+        self.assertEqual([(f["id"], f.get("app")) for f in body["found"]], [("chatgpt", True), ("claude", True), ("hermes", None)])
+        self.assertEqual(body["found"][2]["items"], [{"kind": "skill", "name": "watering"}])
+
+    def test_an_app_opens_only_its_own_export_page_on_the_mac(self):
+        opened = []
+        async def scenario(c):
+            out = []
+            for body in ({"id": "chatgpt"}, {"id": "claude"}, {"id": "https://evil.example"}, {"id": "hermes"}, {}):
+                r = await c.post("/api/bring/open", json=body)
+                out.append(r.status)
+            return out
+        with patch.object(server, "open_on_mac", lambda url: opened.append(url) or True):
+            statuses = self.run_client(scenario)
+        self.assertEqual(statuses, [200, 200, 400, 400, 400])
+        self.assertEqual(opened, ["https://chatgpt.com/#settings/DataControls", "https://claude.ai/settings/data-privacy-controls"])
+
+    def test_cross_site_open_is_refused(self):
+        opened = []
+        async def scenario(c):
+            r = await c.post("/api/bring/open", json={"id": "chatgpt"}, headers={"Origin": "https://evil.example"})
+            return r.status
+        with patch.object(server, "open_on_mac", lambda url: opened.append(url) or True):
+            self.assertEqual(self.run_client(scenario), 403)
+        self.assertEqual(opened, [])
+
     def test_cross_site_start_is_refused(self):
         async def scenario(c):
             r = await c.post("/api/bring/start", json={"ids": ["hermes"]}, headers={"Origin": "https://evil.example"})
@@ -368,6 +401,18 @@ class BringPage(unittest.TestCase):
         # Jan, 4 Dec: after "Bring them in" the Importer must not ask again which source: it opens at the preview.
         self.assertIn("bring.queue = (b.pack?.ready || [])", self.html)
         self.assertIn("imp.startScan({ path: f.path }, f.kind)", self.html)
+
+    def test_found_rows_show_whats_inside_and_tick_only_whats_worth_it(self):
+        # try-wizard#373: the apps first and never ticked; a row tap lists what comes along, the round tick ticks it;
+        # only the owner's own material starts ticked; a Hermes with only its built-in skills says so.
+        self.assertIn("[...found.filter((f) => f.app), ...packable].map(bringRow)", self.html)
+        self.assertIn("bring.found.forEach((f) => bringWorth(f) && bring.ticked.add(f.id))", self.html)
+        self.assertIn("const bringWorth = (f) => !f.app &&", self.html)
+        self.assertIn("Your chats are in your ${f.label} account. Ask for the export; it arrives by email.", self.html)
+        self.assertIn("api('/api/bring/open'", self.html)
+        self.assertIn("bring.openAt = f.id; bringStart([])", self.html)
+        self.assertIn("Only Hermes\\u2019 built-in skills, nothing of yours", self.html)
+        self.assertIn("last used ${bringDate(f.lastUsed)}", self.html)
 
     def test_two_sources_open_one_after_another(self):
         # Tester, #316: with Hermes and Claude Code both ticked, Claude Code's preview replaced Hermes's within a

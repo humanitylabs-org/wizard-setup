@@ -175,6 +175,8 @@
   .wz-check svg { width: 14px; height: 14px; fill: none; stroke: var(--on-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity 120ms; }
   [aria-pressed="true"] .wz-check i { background: var(--accent); border-color: var(--accent); transform: scale(1.04); }
   [aria-pressed="true"] .wz-check svg { opacity: 1; }
+  .wz-check[aria-pressed="true"] i { background: var(--accent); border-color: var(--accent); transform: scale(1.04); }
+  .wz-check[aria-pressed="true"] svg { opacity: 1; }
   .bringmore { display: flex; align-items: center; gap: 8px; background: none; color: var(--accent2); font-weight: 600; font-size: 14px; padding: 6px 0; margin-top: 16px; }
   .bringmore svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 160ms; }
   .bringmore[aria-expanded="true"] svg { transform: rotate(90deg); }
@@ -183,6 +185,25 @@
   .choice .mark { width: 30px; height: 30px; border-radius: 8px; background: #fff; display: grid; place-items: center; flex: none; }
   .choice .mark img { width: 20px; height: 20px; }
   .choice .mark.blank { background: #221f38; color: var(--accent2); font-weight: 700; }
+  /* A found source: tapping the row lists what comes along, the round tick on the right ticks it (try-wizard#373). */
+  #bringRows { grid-template-columns: minmax(0, 1fr); }
+  #bringRows .bringrow { display: block; padding: 0; min-width: 0; }
+  #bringRows .bringrow:hover { border-color: var(--line); }
+  #bringRows .bringrow.sel:hover, #bringRows .bringrow.sel { border-color: var(--accent); }
+  .bringhead { display: flex; align-items: center; }
+  .bringopen { flex: 1; min-width: 0; display: flex; gap: 14px; align-items: center; background: none; color: var(--text);
+    text-align: left; padding: 14px 6px 14px 18px; font-weight: 500; border-radius: 14px; }
+  .bringopen b { display: block; font-size: 15px; margin-bottom: 3px; }
+  .bringopen span.sub { display: block; color: var(--dim); font-size: 13px; font-weight: 400; }
+  .bringopen span.where { display: block; color: var(--dim); font-size: 12px; font-weight: 400; opacity: .8; margin-top: 2px; }
+  .bringopen .chev { width: 16px; height: 16px; fill: none; stroke: var(--dim); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; margin-left: auto; transition: transform 160ms; }
+  .bringopen[aria-expanded="true"] .chev { transform: rotate(90deg); }
+  .bringhead .wz-check { background: none; padding: 0; margin: 0 12px 0 4px; }
+  .bringitems { margin: 0 18px 14px 62px; padding: 10px 0 0; border-top: 1px solid var(--line); list-style: none;
+    color: var(--dim); font-size: 13px; line-height: 1.55; max-height: 220px; overflow: auto; }
+  .bringitems li.h { color: var(--text); font-weight: 600; font-size: 12px; margin-top: 6px; }
+  .bringitems li.h:first-child { margin-top: 0; }
+  .bringitems li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bringframe { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: #0e0d16; }
   .bringframe iframe { display: block; width: 100%; height: min(540px, calc(100vh - 300px)); border: 0; background: transparent; }
   .link { background: none; color: var(--dim); font-weight: 500; font-size: 14px; padding: 6px 0; margin-top: 14px;
@@ -301,7 +322,7 @@
     <div id="bringFound" class="hidden">
       <p class="stepno">Found on this Mac</p>
       <div class="choices" id="bringRows"></div>
-      <p class="note" style="margin-top:12px">Sign-ins, keys and settings stay on your Mac.</p>
+      <p class="note" style="margin-top:12px">Sign-ins, keys and settings stay on your Mac. <span id="bringTapNote" class="hidden">Tap one to see what comes along; you check it again before anything is saved.</span></p>
       <details class="more"><summary>More</summary><p>Used ChatGPT, Claude or another agent? Only chats, memories and skills come along, as history it can look up. Nothing is saved until you approve it.</p></details>
     </div>
     <button class="bringmore hidden" id="bringMoreBtn" type="button" aria-expanded="false" aria-controls="bringMore"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg><span>All the places you can bring from</span></button>
@@ -866,8 +887,9 @@ function brainRefused(message, brain) {
 let bringOn = false
 // After Waking: this step until it was done or skipped, then the phone.
 const afterWake = () => (bringOn && !state.bring ? 'bring' : 5)
-const BRING_MARK = { hermes: '/wizard-os-home/brand/apps/hermes.svg', 'claude-code': '/wizard-os-home/brand/apps/claude.svg' }
-let bring = { found: [], ticked: new Set(), phase: 'intro', timer: null, seen: false, queue: [], started: new Set(), current: null, doneAt: 0, more: false, openAt: null, misses: 0 }
+const BRING_MARK = { hermes: '/wizard-os-home/brand/apps/hermes.svg', 'claude-code': '/wizard-os-home/brand/apps/claude.svg',
+  chatgpt: '/wizard-os-home/brand/apps/chatgpt.svg', claude: '/wizard-os-home/brand/apps/claude.svg' }
+let bring = { found: [], ticked: new Set(), preticked: false, open: new Set(), phase: 'intro', timer: null, seen: false, queue: [], started: new Set(), current: null, doneAt: 0, more: false, openAt: null, misses: 0 }
 // Every place the Importer can bring from (its own list), one tap each: it opens straight at that place's steps.
 const BRING_PLACES = [
   { id: 'chatgpt', label: 'ChatGPT', mark: '/wizard-os-home/brand/apps/chatgpt.svg' },
@@ -888,7 +910,71 @@ function bringMark(src) {
 }
 const fmtN = (n) => Number(n || 0).toLocaleString()
 const plural = (n, one, many) => `${fmtN(n)} ${n === 1 ? one : (many || one + 's')}`
+// The ChatGPT and Claude apps keep chats in the account, not on the Mac (try-wizard#373): their row says so and leads
+// to the export (the provider's page in the browser, and the Importer's steps for it).
+const bringAppLine = (f) => `Your chats are in your ${f.label} account. Ask for the export; it arrives by email.`
+// Worth bringing: the Mac says so (3+ chats, a memory, SOUL.md, CLAUDE.md or a skill the owner made). An older Mac app
+// sends counts only: the same rule on those.
+const bringWorth = (f) => !f.app && (typeof f.worth === 'boolean' ? f.worth : (f.chats || 0) >= 3 || (f.memories || 0) > 0 || (f.skills || 0) > 0)
+const bringDate = (sec) => {
+  const d = new Date(sec * 1000)
+  return d.toLocaleDateString('en-GB', d.getFullYear() === new Date().getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' })
+}
+function bringWhere(f) {
+  return [f.folder, f.lastUsed ? `last used ${bringDate(f.lastUsed)}` : ''].filter(Boolean).join(' · ')
+}
+function bringItems(f) {
+  const ul = bringEl('ul', 'bringitems'); ul.id = `bringItems-${f.id}`
+  const items = f.items || []
+  const groups = [['memory', f.id === 'claude-code' ? 'Instructions and notes' : 'Memories'], ['skill', 'Skills you made'], ['chat', 'Chats']]
+  for (const [kind, head] of groups) {
+    const these = items.filter((i) => i.kind === kind)
+    if (!these.length) continue
+    ul.append(bringEl('li', 'h', head))
+    for (const i of these) {
+      const li = bringEl('li', '', i.date ? `${i.name} · ${bringDate(i.date)}` : i.name); li.title = i.name; ul.append(li)
+    }
+    if (kind === 'chat' && f.more) ul.append(bringEl('li', '', `and ${plural(f.more, 'more chat')}`))
+  }
+  if (!ul.children.length) ul.append(bringEl('li', '', f.builtIn ? 'Nothing of yours: Hermes\u2019 built-in skills are in your Wizard already.' : 'Nothing of yours to bring.'))
+  return ul
+}
+function bringRow(f) {
+  const row = bringEl('div', 'choice bringrow' + (bring.ticked.has(f.id) ? ' sel' : '')); row.dataset.found = f.id
+  const head = bringEl('div', 'bringhead')
+  const open = bringEl('button', 'bringopen'); open.type = 'button'
+  const t = bringEl('div'); t.append(bringEl('b', '', f.label), bringEl('span', 'sub', f.app ? bringAppLine(f) : bringLine(f)))
+  if (!f.app && bringWhere(f)) t.append(bringEl('span', 'where', bringWhere(f)))
+  open.append(bringMark(BRING_MARK[f.id]), t)
+  head.append(open)
+  if (f.app) {
+    // Same as tapping it in All the places, with the export page opened on the Mac too.
+    open.dataset.app = f.id
+    open.append(bringSvg('M9 5l7 7-7 7', 'chev'))
+    open.addEventListener('click', () => {
+      api('/api/bring/open', { method: 'POST', body: JSON.stringify({ id: f.id }) }).catch(() => {})
+      bring.openAt = f.id; bringStart([])
+    })
+  } else {
+    const toggle = () => { bring.ticked.has(f.id) ? bring.ticked.delete(f.id) : bring.ticked.add(f.id); bringPaint() }
+    if (Array.isArray(f.items)) {
+      open.setAttribute('aria-expanded', String(bring.open.has(f.id))); open.setAttribute('aria-controls', `bringItems-${f.id}`)
+      open.append(bringSvg('M9 5l7 7-7 7', 'chev'))
+      open.addEventListener('click', () => { bring.open.has(f.id) ? bring.open.delete(f.id) : bring.open.add(f.id); bringPaint() })
+    } else open.addEventListener('click', toggle)   // an older Mac app sends counts only: nothing to list, the row ticks
+    const tick = bringEl('button', 'wz-check'); tick.type = 'button'; tick.dataset.tick = f.id
+    tick.setAttribute('aria-pressed', String(bring.ticked.has(f.id))); tick.setAttribute('aria-label', `Bring ${f.label}`)
+    const ring = bringEl('i'); ring.append(bringSvg('M5 12.5l4.5 4.5L19 7.5')); tick.append(ring)
+    tick.addEventListener('click', toggle)
+    head.append(tick)
+  }
+  row.append(head)
+  if (!f.app && Array.isArray(f.items) && bring.open.has(f.id)) row.append(bringItems(f))
+  return row
+}
 function bringLine(f) {
+  // Only Hermes' own skills (bundled, unchanged) and nothing the owner made: say so instead of counting them.
+  if (f.builtIn && !f.chats && !f.skills && !f.memories && !(f.items || []).length) return 'Only Hermes\u2019 built-in skills, nothing of yours'
   const parts = []
   if (f.chats) parts.push(plural(f.chats, 'chat'))
   if (f.id === 'claude-code' && f.projects) parts.push(plural(f.projects, 'project'))
@@ -918,20 +1004,15 @@ function bringPaint() {
     b.addEventListener('click', () => { bring.openAt = pl.id; bringStart([]) })
     return b
   }))
-  $('#bringGo').classList.toggle('hidden', p === 'importer' || p === 'waiting' || p === 'phone' || !found.length)
+  // Only Hermes and Claude Code are packed from the Mac; the ChatGPT and Claude apps lead to their export instead.
+  const packable = found.filter((f) => !f.app)
+  $('#bringGo').classList.toggle('hidden', p === 'importer' || p === 'waiting' || p === 'phone' || !packable.length)
+  $('#bringTapNote').classList.toggle('hidden', !packable.some((f) => Array.isArray(f.items)))
   if (p === 'intro') {
     $('#bringGo').textContent = found.length ? (bring.ticked.size === 1 ? 'Bring it in' : 'Bring them in') : 'Bring my AI'
     $('#bringGo').disabled = !!found.length && !bring.ticked.size
-    $('#bringRows').replaceChildren(...found.map((f) => {
-      const b = document.createElement('button'); b.className = 'choice' + (bring.ticked.has(f.id) ? ' sel' : ''); b.type = 'button'
-      b.dataset.found = f.id; b.setAttribute('aria-pressed', String(bring.ticked.has(f.id)))
-      const mark = bringMark(BRING_MARK[f.id])
-      const t = bringEl('div'); t.append(bringEl('b', '', f.label), bringEl('span', '', bringLine(f)))
-      const tick = bringEl('span', 'wz-check'); tick.setAttribute('aria-hidden', 'true'); const ring = bringEl('i'); ring.append(bringSvg('M5 12.5l4.5 4.5L19 7.5')); tick.append(ring)
-      b.append(mark, t, tick)
-      b.addEventListener('click', () => { bring.ticked.has(f.id) ? bring.ticked.delete(f.id) : bring.ticked.add(f.id); bringPaint() })
-      return b
-    }))
+    // The apps people use every day first, then what is on this Mac.
+    $('#bringRows').replaceChildren(...[...found.filter((f) => f.app), ...packable].map(bringRow))
   }
   $('#bringWait').classList.toggle('hidden', p !== 'waiting')
   const imp = importerView()
@@ -958,7 +1039,8 @@ async function bringEnter() {
   try {
     const b = await api('/api/bring')
     bring.found = b.found || []
-    if (!bring.ticked.size) bring.found.forEach((f) => bring.ticked.add(f.id))
+    // Ticked only when it holds the owner's own material; the rest show unticked with their counts.
+    if (!bring.preticked) { bring.preticked = true; bring.found.forEach((f) => bringWorth(f) && bring.ticked.add(f.id)) }
     bringPaint()
   } catch (err) { /* nothing found: the plain Bring my AI way still works */ }
 }
@@ -1043,7 +1125,7 @@ function bringWatch() {
   bringPaint()
   bring.timer = setTimeout(bringWatch, 400)
 }
-$('#bringGo').addEventListener('click', () => bringStart(bring.found.length ? [...bring.ticked] : []))
+$('#bringGo').addEventListener('click', () => bringStart(bring.found.length ? [...bring.ticked].filter((id) => bring.found.some((f) => f.id === id && !f.app)) : []))
 $('#bringMoreBtn').addEventListener('click', () => { bring.more = !bring.more; bringPaint() })
 $('#bringSkip').addEventListener('click', async () => {
   const skipped = !bring.seen

@@ -2733,6 +2733,11 @@ async def post_phone_open(request: web.Request) -> web.Response:
 # being framed by its own origin). Only until setup is done.
 HOST_BRIDGE = (2, 9101)          # the Mac Host's vsock listener (same as wizard-open-url)
 BRING_SOURCES = ("hermes", "claude-code")
+# The ChatGPT and Claude Mac apps (try-wizard#373): found by the Mac by bundle id, never packed (their chats are in
+# the account). Their row opens the provider's export page in the Mac's browser, the same page the Importer's steps
+# for that place link to (wizard-importer web/guides.js).
+BRING_APPS = {"chatgpt": "https://chatgpt.com/#settings/DataControls",
+              "claude": "https://claude.ai/settings/data-privacy-controls"}
 IMPORTER_APP = "importer"
 IMPORTER_PORT = 8799             # the Importer's port inside its container (its loopback Host check uses it)
 WAM_DIR = Path(os.environ.get("WIZARD_WAM_DIR", str(Path.home() / "wizard-app-manager")))
@@ -2890,7 +2895,8 @@ def _found_view() -> dict[str, Any]:
         scan = mac_bridge("bring-scan", timeout=30)
         _bring_found.update(at=time.time(), found=(scan or {}).get("found") or [], bridge=scan is not None,
                             shared=bool((scan or {}).get("shared")))
-    return {"found": [f for f in _bring_found.get("found", []) if f.get("id") in BRING_SOURCES],
+    return {"found": [f for f in _bring_found.get("found", []) if isinstance(f, dict) and
+                      (f.get("id") in BRING_SOURCES or (f.get("id") in BRING_APPS and f.get("app") is True))],
             "bridge": _bring_found.get("bridge", False), "shared": _bring_found.get("shared", False)}
 
 
@@ -2939,6 +2945,20 @@ async def post_bring_start(request: web.Request) -> web.Response:
             return json_error("Your Mac couldn't start copying. Try again." if reply else
                               "This Wizard app can't bring things from your Mac. Update WizardOS for Mac, then try again.", 409)
     return await get_bring(request)
+
+
+async def post_bring_open(request: web.Request) -> web.Response:
+    """A found ChatGPT or Claude app: open that provider's export page in the Mac's browser (only these two links)."""
+    if not setup_open():
+        return json_error("Setup is finished.", 409)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    url = BRING_APPS.get(body.get("id")) if isinstance(body, dict) and isinstance(body.get("id"), str) else None
+    if not url:
+        return json_error("Unknown link.")
+    return web.json_response({"opened": await asyncio.to_thread(open_on_mac, url)})
 
 
 async def post_bring_done(request: web.Request) -> web.Response:
@@ -3042,6 +3062,7 @@ def build_app() -> web.Application:
         web.get("/api/bring", bring_switched(get_bring)),
         web.post("/api/bring/start", bring_switched(post_bring_start)),
         web.post("/api/bring/done", bring_switched(post_bring_done)),
+        web.post("/api/bring/open", bring_switched(post_bring_open)),
         web.route("*", "/importer/{tail:.*}", bring_switched(importer_proxy)),
         web.get("/wizard-os-home/brand/apps/{name}", bring_switched(brand_app_mark)),
         web.static("/static", STATIC),
