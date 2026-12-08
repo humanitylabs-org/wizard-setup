@@ -14,7 +14,7 @@ from unittest.mock import patch
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-SERVER = Path(__file__).resolve().parents[1] / "overlay/opt/wizard/setup/server.py"
+SERVER = Path(__file__).resolve().parents[1] / "server.py"
 PAGE = SERVER.parent / "static/index.html"
 APK = "https://github.com/humanitylabs-org/wizard-ux/releases/download/android-v0.10.92/wizard-os-0.10.92.apk"
 

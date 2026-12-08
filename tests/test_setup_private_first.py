@@ -25,8 +25,7 @@ from unittest.mock import patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
-SETUP = Path(__file__).resolve().parents[1] / "overlay/opt/wizard/setup"
-REPO = Path(__file__).resolve().parents[3]
+SETUP = Path(__file__).resolve().parents[1]
 
 
 def load_server():
@@ -434,11 +433,11 @@ class PrivateFirstSetup(unittest.TestCase):
 
 
 class PageAndMacSwitch(unittest.TestCase):
-    """The page leads with Tinfoil when on, and the Mac switch is off by default."""
+    """The page leads with Tinfoil when on. (The Mac switch checks live with the Mac app: try-wizard
+    next/mac/Tests/test_mac_setup_window.py.)"""
 
     def setUp(self):
         self.html = (SETUP / "static/index.html").read_text()
-        self.swift = (REPO / "next/mac/App/main.swift").read_text()
 
     def test_page_has_a_tinfoil_lead_and_second_agent_note(self):
         lead = re.search(r'<div class="choices hidden" id="pfChoices">(.*?)<p class="note hidden" id="pfNote"', self.html,
@@ -451,27 +450,6 @@ class PageAndMacSwitch(unittest.TestCase):
         self.assertIn("'/api/brain/private'", self.html)
         self.assertIn("private_first", self.html)
 
-    def test_mac_opens_standard_first_for_everyone(self):
-        block = self.swift[self.swift.index("enum WizardPrivateFirstSetup"):]
-        block = block[:block.index("\n}\n") + 3]
-        # try-wizard#171 switch-default: standard first for everyone, no switch, no ?private_first=1.
-        self.assertIn('static var setupURL: URL { URL(string: "http://127.0.0.1:\\(WizardShared.setupPort)/")! }', block)
-        self.assertNotIn("private_first=1", block)
-        self.assertNotIn("UserDefaults", block)
-        self.assertNotIn('bool(forKey: "StandardFirstSetup")', self.swift)
-        self.assertNotIn("standardFirstKey", self.swift)
-        self.assertNotIn('UserDefaults.standard.bool(forKey: "PrivateFirstSetup")', self.swift)
-        # The stored values of both old switches are cleared at launch.
-        self.assertIn('UserDefaults.standard.removeObject(forKey: "PrivateFirstSetup")', self.swift)
-        self.assertIn('UserDefaults.standard.removeObject(forKey: "StandardFirstSetup")', self.swift)
-        # Both places the window opens the front door on This Mac (ready, and the quiet retry).
-        self.assertEqual(self.swift.count("load(WizardPrivateFirstSetup.setupURL)"), 2)
-        self.assertNotIn("self.load(WizardShared.localSetupURL)", self.swift)
-        self.assertNotIn("self?.load(WizardShared.localSetupURL)", self.swift)
-
-    def test_page_asks_only_when_the_mac_sent_private_first(self):
-        self.assertIn("get('private_first') === '1'", self.html)
-        self.assertIn("if (pfAsked && !state.done) state = await api('/api/private-first'", self.html)
 
 
 class StandardFirstMac(unittest.TestCase):

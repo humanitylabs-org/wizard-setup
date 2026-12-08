@@ -24,7 +24,7 @@ from unittest.mock import patch
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-SETUP = Path(__file__).resolve().parents[1] / "overlay/opt/wizard/setup"
+SETUP = Path(__file__).resolve().parents[1]
 KEY = "tk_" + "A1b2C3d4" * 6
 OTHER_KEY = "tk_" + "Z9y8X7w6" * 6
 

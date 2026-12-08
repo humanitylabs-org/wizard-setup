@@ -91,6 +91,29 @@ SETUP_KIND = "wizard-mac-setup/1"
 SETUP_PATH = "/wizard-setup"
 SETUP_STEPS = {"1", "2", "3", "bring", "4", "5"}
 
+# Where this copy came from (humanitylabs-org/wizard-setup). WizardOS installs the setup page as a component pinned in
+# its release (`wam setup-page` writes wizard-setup.json beside this file and points ~/.local/share/wizard-setup/current
+# at the copy); an older Mac disk still runs the copy it carried in /opt/wizard/setup, which has no such file.
+HERE = Path(__file__).resolve().parent
+LIVE = Path(os.path.abspath(__file__)).parent      # the `current` link this server was started through, if any
+SUPERSEDED_CHECK_SECONDS = 30
+IDLE_SECONDS = 300
+
+
+def load_source() -> dict[str, Any]:
+    try:
+        d = json.loads((HERE / "wizard-setup.json").read_text())
+    except (OSError, ValueError):
+        d = None
+    if not isinstance(d, dict):
+        return {"component": "wizard-setup", "from": "disk", "commit": None, "dir": str(HERE)}
+    keep = {k: d.get(k) for k in ("repo", "commit", "release", "installed_at")}
+    return {"component": "wizard-setup", "from": "wizardos", **keep, "dir": str(HERE)}
+
+
+SOURCE = load_source()
+_last_change = time.monotonic()
+
 _state_lock = threading.Lock()
 _codex: dict[str, Any] = {"status": "idle"}
 _codex_lock = threading.RLock()
@@ -185,6 +208,7 @@ def public_state() -> dict[str, Any]:
         "stepAt": state.get("stepAt"),
         "verifyReply": state.get("verifyReply") if state.get("verified") else None,
         "phoneSeen": bool(state.get("phoneSeenAt") or state.get("phoneOpened")),
+        "source": SOURCE,
     }
 
 
@@ -1044,6 +1068,63 @@ async def post_voice_retry(_: web.Request) -> web.Response:
             _voice_retry_at = -float("inf")
             return json_error("Could not request local voice preparation. Try again.", 503)
     return web.json_response({"accepted": True}, status=202)
+
+
+@web.middleware
+async def note_changes(request: web.Request, handler):
+    """Remembers the last change (any POST) so a newer copy installed by WizardOS takes over only while setup is idle,
+    and names the copy that answered."""
+    global _last_change
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        _last_change = time.monotonic()
+    response = await handler(request)
+    if SOURCE.get("commit"):
+        try:
+            response.headers["X-Wizard-Setup"] = str(SOURCE["commit"])
+        except (AttributeError, RuntimeError):   # an already prepared stream
+            pass
+    return response
+
+
+def superseded() -> bool:
+    """WizardOS installed a newer copy: the `current` link this server was started through points elsewhere now."""
+    try:
+        return LIVE != HERE and LIVE.resolve() != HERE
+    except OSError:
+        return False
+
+
+def idle() -> bool:
+    """Nothing the owner is in the middle of: no change for IDLE_SECONDS and no sign-in held in this process's memory."""
+    with _codex_lock:
+        codex = _codex.get("status") in (None, "idle")
+    return codex and not _claude and time.monotonic() - _last_change >= IDLE_SECONDS
+
+
+async def watch_for_update(app: web.Application) -> None:
+    """A WizardOS update that brings a newer setup page swaps the `current` link only; this server hands over to it
+    (exits; systemd starts the new copy) once setup is idle, so a Wizard mid-setup never loses a sign-in or a step.
+    The state lives in setup.json, so the new copy carries on where this one stopped."""
+    while True:
+        await asyncio.sleep(SUPERSEDED_CHECK_SECONDS)
+        if superseded() and (load_state().get("done") or idle()):
+            print(f"wizard-setup: a newer copy is installed ({LIVE.resolve()}); handing over", flush=True)
+            os.kill(os.getpid(), __import__("signal").SIGTERM)
+            return
+
+
+async def start_update_watch(app: web.Application) -> None:
+    app["update_watch"] = asyncio.create_task(watch_for_update(app))
+
+
+async def stop_update_watch(app: web.Application) -> None:
+    task = app.get("update_watch")
+    if task:
+        task.cancel()
+
+
+async def get_version(_: web.Request) -> web.Response:
+    return web.json_response({**SOURCE, "superseded": superseded()}, headers={"Cache-Control": "no-store"})
 
 
 @web.middleware
@@ -2922,14 +3003,17 @@ async def brand_app_mark(request: web.Request) -> web.StreamResponse:
 
 def build_app() -> web.Application:
     app = web.Application(client_max_size=8 * 1024 * 1024,
-                          middlewares=[json_api_errors, serve_owner_only, same_origin_mutations])
+                          middlewares=[note_changes, json_api_errors, serve_owner_only, same_origin_mutations])
     app.on_startup.append(start_route_keeper)
     app.on_cleanup.append(stop_route_keeper)
+    app.on_startup.append(start_update_watch)
+    app.on_cleanup.append(stop_update_watch)
     app.add_routes([
         web.get("/api/voice/status", get_voice_status),
         web.post("/api/voice/retry", post_voice_retry),
         web.get("/", index),
         web.get("/healthz", healthz),
+        web.get("/api/version", get_version),
         web.get("/api/state", get_state),
         web.post("/api/step", post_step),
         web.post("/api/draft", post_draft),

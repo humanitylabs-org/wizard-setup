@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
-SETUP = Path(__file__).resolve().parents[1] / "overlay/opt/wizard/setup"
+SETUP = Path(__file__).resolve().parents[1]
 CLAUDE_429 = ("2026-12-06 08:24:50,536 WARNING agent.conversation_loop: API call failed (attempt 1/3) "
               "error_type=RateLimitError thread=hermes-gateway_1:126079415256768 provider=anthropic "
               "base_url=https://api.anthropic.com model=claude-fable-5-2 summary=HTTP 429: This request would exceed "

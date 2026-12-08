@@ -10,7 +10,7 @@ import unittest
 from html.parser import HTMLParser
 from pathlib import Path
 
-PAGE = Path(__file__).resolve().parents[1] / 'overlay/opt/wizard/setup/static/index.html'
+PAGE = Path(__file__).resolve().parents[1] / 'static/index.html'
 VOID = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'}
 
 

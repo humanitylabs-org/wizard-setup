@@ -1,5 +1,5 @@
 """HTTP and real-subprocess contract tests; no Docker, VM or live Wizard.
-Run: python3 -m unittest discover -s next/guest/tests -v
+Run: python3 -m unittest discover -s tests -v
 """
 import asyncio
 import hashlib
@@ -18,7 +18,7 @@ from unittest.mock import patch
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-SETUP = Path(__file__).resolve().parents[1] / "overlay/opt/wizard/setup"
+SETUP = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("backup_frontdoor", SETUP / "backup_frontdoor.py")
 assert spec is not None and spec.loader is not None
 door_module = importlib.util.module_from_spec(spec)

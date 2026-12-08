@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-SETUP = Path(__file__).resolve().parents[1] / "overlay/opt/wizard/setup"
+SETUP = Path(__file__).resolve().parents[1]
 CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 REDIRECT = "https://platform.claude.com/oauth/code/callback"
 

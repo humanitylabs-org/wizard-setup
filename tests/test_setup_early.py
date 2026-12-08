@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
-SETUP = Path(__file__).resolve().parents[1] / "overlay/opt/wizard/setup"
+SETUP = Path(__file__).resolve().parents[1]
 PAGE = (SETUP / "static/index.html").read_text()
 
 

@@ -8,9 +8,7 @@ from pathlib import Path
 import re
 import unittest
 
-REPOSITORY = Path(__file__).resolve().parents[3]
-PAGE = (REPOSITORY / "next/guest/overlay/opt/wizard/setup/static/index.html").read_text()
-MAC = (REPOSITORY / "next/mac/App/main.swift").read_text()
+PAGE = (Path(__file__).resolve().parents[1] / "static/index.html").read_text()
 
 
 def words(html: str) -> int:
@@ -56,14 +54,6 @@ class ShortSetupPages(unittest.TestCase):
         self.assertIn('<label class="firstlabel" for="firstTask">Your first message:</label>', section("5"))
         self.assertRegex(section("5"), r'<textarea class="bubble firsttask" id="firstTask"')
 
-    def test_mac_window_screens_are_short(self) -> None:
-        for text in ("Run it on this Mac, or connect to a Wizard on another computer.",
-                     "Downloading \\(WizardOSName.text). This happens once.",
-                     "Starting \\(WizardOSName.text). If macOS asks about a folder, click Allow."):
-            self.assertIn(text, MAC)
-        for gone in ("a small Linux computer just for your Wizard", "Open this shared folder in Finder",
-                     "Wizard is your own AI with its own computer"):
-            self.assertNotIn(gone, MAC)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-PAGE = Path(__file__).resolve().parents[1] / 'overlay/opt/wizard/setup/static/index.html'
+PAGE = Path(__file__).resolve().parents[1] / 'static/index.html'
 
 
 class BrainTitle(unittest.TestCase):

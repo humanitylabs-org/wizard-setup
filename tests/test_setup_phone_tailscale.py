@@ -19,7 +19,7 @@ from unittest.mock import patch
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-SERVER = Path(__file__).resolve().parents[1] / "overlay/opt/wizard/setup/server.py"
+SERVER = Path(__file__).resolve().parents[1] / "server.py"
 AUTH = "https://login.tailscale.com/a/abc123"
 HOST = "merlin.tail1234.ts.net"
 

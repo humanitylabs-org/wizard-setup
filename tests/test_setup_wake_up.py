@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
-SERVER = Path(__file__).resolve().parents[1] / "overlay/opt/wizard/setup/server.py"
+SERVER = Path(__file__).resolve().parents[1] / "server.py"
 ERROR_TEXT = ("Anthropic rejected your API key, so the model can't be reached. Update it in Settings \u2192 Providers, "
               "or run `hermes setup` in a terminal.\n\nProvider said: HTTP 401: invalid x-api-key")
 NEW_ENGINE_401 = {"object": "hermes.session.chat.completion", "status": "failed", "session_id": "api_1",
