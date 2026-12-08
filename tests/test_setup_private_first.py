@@ -450,6 +450,10 @@ class PageAndMacSwitch(unittest.TestCase):
         self.assertIn("'/api/brain/private'", self.html)
         self.assertIn("private_first", self.html)
 
+    def test_page_asks_only_when_the_mac_sent_private_first(self):
+        self.assertIn("get('private_first') === '1'", self.html)
+        self.assertIn("if (pfAsked && !state.done) state = await api('/api/private-first'", self.html)
+
 
 
 class StandardFirstMac(unittest.TestCase):
