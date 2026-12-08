@@ -2437,7 +2437,7 @@ TAILSCALE_INSTALL = "https://tailscale.com/download"
 PHONE_OSES = {"android", "ios"}
 BOX_UP_WAIT_S = 1800        # how long one `tailscale up` waits for the owner's sign-in (as os.sh does)
 BOX_LINKS_EVERY_S = 60.0    # `wam links` (publishes the shell on the tailnet) at most this often
-_box: dict[str, Any] = {"up": None, "up_at": 0.0, "up_error": None, "links": None, "links_at": 0.0}
+_box: dict[str, Any] = {"up": None, "up_at": 0.0, "up_error": None, "links": None, "links_at": -float("inf")}
 
 
 def _as_root(args: list[str]) -> list[str]:
