@@ -34,12 +34,14 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
   .installline .bar { height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; margin-bottom: 6px; }
   .installline .bar i { display: block; height: 100%; width: 0; background: var(--accent2); transition: width .8s; }
-  /* The wait (try-wizard#376): a rotating fact about Wizard and an optional Tailscale account link. */
-  .waitextras { margin: 22px 0 0; text-align: center; }
-  .waitextras .fact { color: var(--dim); font-size: 14px; line-height: 1.5; min-height: 21px; margin: 0 0 14px; transition: opacity .4s; }
-  .waitextras .fact.fade { opacity: 0; }
-  .waitextras a { color: var(--dim); font-size: 13px; text-decoration: underline; text-underline-offset: 2px; }
-  .waitextras a:hover { color: inherit; }
+  /* The wait (Miguel, 8 Dec): title, bar, one short line, one optional card. Nothing else, no disabled Continue. */
+  .waitextras { margin: 26px 0 0; text-align: left; border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; background: #0f0e18; }
+  .waitextras .wc-title { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+  .waitextras .wc-note { margin: 0 0 14px; color: var(--dim); font-size: 13px; line-height: 1.45; }
+  .waitextras .wc-go { display: inline-block; text-decoration: none; padding: 10px 16px; border-radius: 12px; font-size: 14px; font-weight: 600;
+    background: var(--accent); color: white; }
+  .waitextras .wc-go:hover { filter: brightness(1.08); }
+  section[data-step="3"] .installline { margin: 14px 0 0; text-align: center; }
   h1 { font-size: 28px; font-weight: 650; margin: 0 0 8px; letter-spacing: -.2px; }
   p.lead { color: var(--dim); margin: 0 0 26px; line-height: 1.5; font-size: 15px; }
   p.lead:empty { display: none; }
@@ -318,8 +320,9 @@
     <div class="err center" id="err3"></div>
     <details class="why hidden" id="why3"><summary>Details</summary><p id="why3Text"></p></details>
     <div class="waitextras hidden" id="waitExtras">
-      <p class="fact" id="waitFact"></p>
-      <a href="https://login.tailscale.com/start" target="_blank" rel="noopener" id="tailscaleLink">Create your free Tailscale account now (you'll need it to use <span class="wname">your Wizard</span> on your phone)</a>
+      <p class="wc-title">While you wait: create your free Tailscale account</p>
+      <p class="wc-note">It's how you'll use <span class="wname">your Wizard</span> on your phone. Optional.</p>
+      <a class="wc-go" href="https://login.tailscale.com/start" target="_blank" rel="noopener" id="tailscaleLink">Create Tailscale account</a>
     </div>
     <div class="actions"><button class="ghost" id="back3" data-back="2">Change brain</button><button class="primary" id="next3" disabled>Continue</button></div>
   </section>
@@ -401,15 +404,15 @@ function etaWords(fraction) {
   if (fraction >= 0.995) return ''
   const [t0, f0] = etaSamples[0]
   const rate = (fraction - f0) / ((now - t0) / 1000)
-  if (now - t0 < 20000 || !(rate > 0)) return 'a few minutes'
+  if (now - t0 < 20000 || !(rate > 0)) return 'a few minutes left'
   const min = (1 - fraction) / rate / 60
-  if (min > 45) return 'a few minutes'
+  if (min > 45) return 'a few minutes left'
   if (min < 1.5) return 'about a minute left'
   return `about ${Math.round(min)} min left`
 }
+// One short line (Miguel, 8 Dec): the time left only; what happens is said only when there is no estimate (the end).
 function statusLine(what, fraction) {
-  const eta = etaWords(fraction)
-  return [what, eta].filter(Boolean).join(' · ')
+  return etaWords(fraction) || what
 }
 window.wizardInstall = (fraction, line) => {
   if (!preboot) return
@@ -445,25 +448,12 @@ function watchVoice() {
   pollVoice(); voiceTimer = setInterval(pollVoice, 3000)
 }
 
-// The wait (try-wizard#376): one line at a time about what Wizard is, every 8 seconds.
-const WAIT_FACTS = [
-  'Wizard is your own private AI. It runs on your Mac and works for you.',
-  'Wizard is your own cloud: your files, photos and notes stay with you.',
-  'Wizard brings all your messages into one inbox.',
-  'Wizard has an app manager: add apps for the jobs you want done.',
-]
-let factTimer = null
-let factAt = 0
+// The wait (Miguel, 8 Dec): the title, the bar with one short line under it (moved up under the title), and one
+// optional card (a free Tailscale account, for the phone later). No rotating facts, no disabled Continue meanwhile.
 function waitExtras(on) {
   $('#waitExtras').classList.toggle('hidden', !on)
-  if (!on) { clearInterval(factTimer); factTimer = null; return }
-  if (factTimer) return
-  $('#waitFact').textContent = WAIT_FACTS[factAt % WAIT_FACTS.length]
-  factTimer = setInterval(() => {
-    const el = $('#waitFact')
-    el.classList.add('fade')
-    setTimeout(() => { factAt += 1; el.textContent = WAIT_FACTS[factAt % WAIT_FACTS.length]; el.classList.remove('fade') }, 400)
-  }, 8000)
+  $('#next3').classList.toggle('hidden', on)
+  if (on) $('#h3').after($('#installLine')); else $('main.card > .top').after($('#installLine'))   // back on top for later steps
 }
 
 // One onboarding on two devices (try-wizard#342): the owner's phone opens this same page on the Wizard's private
