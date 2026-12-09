@@ -89,7 +89,7 @@ CLAUDE_SCOPE = "user:inference"
 # opens it instead of starting a Welcome of its own. Marker in /api/state so Wizard UX knows it is this page.
 SETUP_KIND = "wizard-mac-setup/1"
 SETUP_PATH = "/wizard-setup"
-SETUP_STEPS = {"1", "2", "3", "bring", "4", "5"}
+SETUP_STEPS = {"1", "2", "3", "4", "5"}
 
 # Where this copy came from (humanitylabs-org/wizard-setup). WizardOS installs the setup page as a component pinned in
 # its release (`wam setup-page` writes wizard-setup.json beside this file and points ~/.local/share/wizard-setup/current
@@ -199,7 +199,6 @@ def public_state() -> dict[str, Any]:
         "done": bool(state.get("done")),
         "firstSessionId": state.get("firstSessionId"),
         "uxOrigin": PUBLIC_UX_ORIGIN,
-        "bring": state.get("bring"),
         # One onboarding on two devices (try-wizard#342): the step the owner is on, which device moved it there, and
         # whether the owner's phone has opened this Wizard. The Mac and the phone both follow these.
         "setup": SETUP_KIND,
@@ -634,8 +633,7 @@ async def connect_private_agent(body: Any) -> web.Response:
                               "Try again.", 502)
     save_state(brain={"kind": "private", "provider": "tinfoil", "model": model, "agent": agent["id"],
                       "label": "Tinfoil (private)"}, verified=False)
-    return web.json_response({**public_state(), "privateFirst": await private_first(),
-                              "bringOffered": await bring_offered()})
+    return web.json_response({**public_state(), "privateFirst": await private_first()})
 
 
 # ── Tinfoil on a box with the private-first route (try-wizard#303) ──────────
@@ -1160,11 +1158,10 @@ async def json_api_errors(request: web.Request, handler):
 # Store's paths; Serve strips the path before it reaches here), and Wizard UX on the phone opens it instead of a
 # Welcome of its own. Either device moves the step on (POST /api/step) and the other follows by polling /api/state.
 # Over Serve only the owner's own tailnet login gets in, and only the onboarding itself (SERVE_ROUTES), never the
-# Mac-only parts (packing for Bring, the Importer, the Hermes import, backups). Once setup is done the route stays,
+# Mac-only parts (the Hermes import, backups). Once setup is done the route stays,
 # but answers only where to go (GET / redirects into the Wizard, GET /api/state says done and the first chat), so a
 # phone that is on this page, reopens it later or pairs after setup always lands in the Wizard, never on a dead page.
 SERVE_ROUTES = (("GET", "/"), ("GET", "/healthz"), ("GET", "/api/state"), ("POST", "/api/step"), ("POST", "/api/draft"),
-                ("GET", "/api/bring"), ("POST", "/api/bring/done"),
                 ("POST", "/api/name"), ("POST", "/api/portrait"), ("GET", "/api/portrait"), ("POST", "/api/brain"),
                 ("POST", "/api/brain/private"), ("POST", "/api/brain/chatgpt/start"), ("GET", "/api/brain/chatgpt"),
                 ("POST", "/api/brain/chatgpt/open"), ("POST", "/api/brain/chatgpt/cancel"),
@@ -1453,8 +1450,7 @@ async def get_state(request: web.Request) -> web.Response:
         # After setup the private address only says where to go: the first chat (try-wizard#342).
         return web.json_response({"setup": SETUP_KIND, "done": True, "firstSessionId": state.get("firstSessionId"), **extra})
     extra["draft"] = draft_view()
-    return web.json_response({**public_state(), **extra, "privateFirst": await private_first(),
-                              "bringOffered": await bring_offered()})
+    return web.json_response({**public_state(), **extra, "privateFirst": await private_first()})
 
 
 async def post_private_first(request: web.Request) -> web.Response:
@@ -1467,8 +1463,7 @@ async def post_private_first(request: web.Request) -> web.Response:
     state = load_state()
     if isinstance(body, dict) and body.get("ask") is True and not state.get("done") and private_first_forced() is not False:
         save_state(privateFirst=True)
-    return web.json_response({**public_state(), "privateFirst": await private_first(),
-                              "bringOffered": await bring_offered()})
+    return web.json_response({**public_state(), "privateFirst": await private_first()})
 
 
 async def post_brain_private(request: web.Request) -> web.Response:
@@ -1523,8 +1518,7 @@ async def post_brain_private(request: web.Request) -> web.Response:
     save_state(privateFirst=True, verified=False, brain={
         "kind": "private", "provider": "tinfoil", "model": TINFOIL_MODEL, "agent": agent,
         "label": "Tinfoil (private)", "via": VIA_PRIVATE_FIRST})
-    return web.json_response({**public_state(), "privateFirst": await private_first(),
-                              "bringOffered": await bring_offered()})
+    return web.json_response({**public_state(), "privateFirst": await private_first()})
 
 
 async def post_name(request: web.Request) -> web.Response:
@@ -2725,302 +2719,6 @@ async def post_phone_open(request: web.Request) -> web.Response:
     return web.json_response({"opened": opened})
 
 
-# ── Bring what your old AI knows (try-wizard: Mac setup step after Waking) ──
-# The Mac (Host, BringFromMac.swift) says what this Mac has from Hermes and Claude Code and packs an allowlisted zip
-# of each into the owner's files folder (Inbox): chats, memories, instructions and skills, never sign-ins, keys or
-# settings. The Importer app reads them as History. Its own screen shows inside this step: this server passes
-# /importer/* to the app on the VM's loopback, so the page is same-origin with setup (the Importer only allows
-# being framed by its own origin). Only until setup is done.
-HOST_BRIDGE = (2, 9101)          # the Mac Host's vsock listener (same as wizard-open-url)
-BRING_SOURCES = ("hermes", "claude-code")
-# The ChatGPT and Claude Mac apps (try-wizard#373): found by the Mac by bundle id, never packed (their chats are in
-# the account). Their row opens the provider's export page in the Mac's browser, the same page the Importer's steps
-# for that place link to (wizard-importer web/guides.js).
-BRING_APPS = {"chatgpt": "https://chatgpt.com/#settings/DataControls",
-              "claude": "https://claude.ai/settings/data-privacy-controls"}
-IMPORTER_APP = "importer"
-IMPORTER_PORT = 8799             # the Importer's port inside its container (its loopback Host check uses it)
-WAM_DIR = Path(os.environ.get("WIZARD_WAM_DIR", str(Path.home() / "wizard-app-manager")))
-BRAND_APPS = STATIC / "vendor" / "brand-apps"
-_importer_install: dict[str, Any] = {"state": "idle"}
-_bring_found: dict[str, Any] = {}
-
-# The step ships behind the core switch `wizard/bring-old-ai-onboarding` (on by default since 7 Dec 2026; the same switch as the
-# Linux Welcome's step, wizard-ux#2510), read from the owner's Look like the private-first switch. Off: setup goes
-# Waking → Phone as before and none of the routes below answer. Env WIZARD_BRING_OLD_AI=1/0 forces it (tests).
-BRING_SWITCH = "wizard/bring-old-ai-onboarding"
-BRING_SWITCH_TTL = 5.0
-_bring_switch: dict[str, Any] = {}
-
-
-def bring_switch_in(text: Any) -> bool:
-    """Whether a Look file's text has the bring switch on (anything unreadable = off)."""
-    try:
-        look = json.loads(text) if isinstance(text, str) else None
-    except ValueError:
-        return False
-    tweaks = look.get("tweaks") if isinstance(look, dict) else None
-    choice = tweaks.get(BRING_SWITCH) if isinstance(tweaks, dict) else None
-    # On by default (James approved, 7 Dec 2026): only an explicit off turns the step off.
-    if not isinstance(look, dict):
-        return False
-    return not (isinstance(choice, dict) and choice.get("on") is False)
-
-
-async def bring_offered() -> bool:
-    forced = os.environ.get("WIZARD_BRING_OLD_AI", "")
-    if forced in ("0", "1"):
-        return forced == "1"
-    if time.time() - _bring_switch.get("at", 0) < BRING_SWITCH_TTL:
-        return bool(_bring_switch.get("on"))
-    try:
-        status, found = await shell("GET", LOOK_FILE, timeout=8)
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
-        status, found = 0, None
-    on = status == 404 or (status == 200 and isinstance(found, dict) and bring_switch_in(found.get("text")))
-    _bring_switch.update(on=on, at=time.time())
-    return on
-
-
-def bring_switched(handler):
-    """Every bring route answers 404 while the switch is off, as if it weren't there."""
-    async def guarded(request: web.Request) -> web.StreamResponse:
-        if not await bring_offered():
-            raise web.HTTPNotFound()
-        return await handler(request)
-    return guarded
-
-
-def mac_bridge(command: str, timeout: float = 8) -> dict[str, Any] | None:
-    """One `bring-*` command to the Mac Host; None when the Mac app is older or the bridge is down."""
-    try:
-        with socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM) as s:
-            s.settimeout(timeout)
-            s.connect(HOST_BRIDGE)
-            s.sendall(command.encode() + b"\n")
-            data = b""
-            while True:
-                chunk = s.recv(65536)
-                if not chunk:
-                    break
-                data += chunk
-    except (OSError, AttributeError):
-        return None
-    try:
-        out = json.loads(data.decode(errors="replace").strip() or "null")
-    except ValueError:
-        return None
-    return out if isinstance(out, dict) else None
-
-
-def importer_container() -> str:
-    r = docker("ps", "--filter", f"label=com.docker.compose.service={IMPORTER_APP}", "--format", "{{.Names}}", timeout=15)
-    return (r.stdout.strip().splitlines() or [""])[0]
-
-
-# The Importer's address, found once and kept: every proxied request and every poll used to ask Docker twice, and on
-# a busy 4 GB Wizard (packing a big Hermes) `docker ps` took over 15 s, so the step failed with "Something went wrong".
-_importer_at: dict[str, Any] = {}
-IMPORTER_ORIGIN_TTL = 120.0
-
-
-def forget_importer_origin() -> None:
-    _importer_at.clear()
-
-
-def importer_origin() -> str | None:
-    """http://127.0.0.1:<port> of the running Importer on the VM, or None (also while Docker is too slow to say)."""
-    if _importer_at.get("origin") and time.time() - _importer_at.get("at", 0) < IMPORTER_ORIGIN_TTL:
-        return _importer_at["origin"]
-    try:
-        name = importer_container()
-        if not name:
-            forget_importer_origin()
-            return None
-        r = docker("port", name, f"{IMPORTER_PORT}/tcp", timeout=15)
-    except (OSError, subprocess.TimeoutExpired):
-        return _importer_at.get("origin")   # Docker is busy: the last address still holds until it fails to connect
-    for line in r.stdout.splitlines():
-        host, _, port = line.strip().rpartition(":")
-        if port.isdigit() and host in ("127.0.0.1", "0.0.0.0"):
-            _importer_at.update(origin=f"http://127.0.0.1:{port}", at=time.time())
-            return _importer_at["origin"]
-    forget_importer_origin()
-    return None
-
-
-def _install_importer() -> None:
-    """`wam install importer`, the App Manager's own install (Store index, pinned release), as this user."""
-    try:
-        r = subprocess.run(["python3", "-m", "wam", "install", IMPORTER_APP], cwd=str(WAM_DIR), capture_output=True,
-                           text=True, timeout=900)
-        ok = r.returncode == 0
-        for _ in range(60):
-            if importer_origin():
-                break
-            time.sleep(2)
-        else:
-            ok = False
-        if ok:
-            _importer_install.update(state="installed")
-        else:
-            print(f"importer install failed: {(r.stderr or r.stdout)[-800:]}", flush=True)
-            _importer_install.update(state="failed", error="The Importer didn't install. Try again, or skip this step.")
-    except (OSError, subprocess.TimeoutExpired) as error:
-        print(f"importer install failed: {error}", flush=True)
-        _importer_install.update(state="failed", error="The Importer didn't install. Try again, or skip this step.")
-
-
-def importer_state() -> dict[str, Any]:
-    if _importer_install.get("state") == "installing":
-        return {"installed": False, "installing": True}
-    installed = bool(importer_origin())
-    out: dict[str, Any] = {"installed": installed, "installing": False}
-    if not installed and _importer_install.get("state") == "failed":
-        out["error"] = _importer_install.get("error")
-    return out
-
-
-def start_importer_install() -> None:
-    if _importer_install.get("state") == "installing" or importer_origin():
-        return
-    _importer_install.clear()
-    _importer_install["state"] = "installing"
-    threading.Thread(target=_install_importer, daemon=True).start()
-
-
-def _found_view() -> dict[str, Any]:
-    """What this Mac has (cached for a minute: counting a big Hermes takes a moment)."""
-    if time.time() - _bring_found.get("at", 0) > 60:
-        scan = mac_bridge("bring-scan", timeout=30)
-        _bring_found.update(at=time.time(), found=(scan or {}).get("found") or [], bridge=scan is not None,
-                            shared=bool((scan or {}).get("shared")))
-    return {"found": [f for f in _bring_found.get("found", []) if isinstance(f, dict) and
-                      (f.get("id") in BRING_SOURCES or (f.get("id") in BRING_APPS and f.get("app") is True))],
-            "bridge": _bring_found.get("bridge", False), "shared": _bring_found.get("shared", False)}
-
-
-def setup_open() -> bool:
-    return not load_state().get("done")
-
-
-def files_inbox() -> Path:
-    """Files › Inbox as the Importer's engine sees it (the owner's Mac files folder, mounted at runtipi/media)."""
-    return RUNTIPI / "media" / "Inbox"
-
-
-def ready_zips(pack: dict[str, Any]) -> list[str]:
-    """The zips the Mac packed that the VM can already see in Files › Inbox ("Inbox/<name>"), in packing order."""
-    out = []
-    for name in pack.get("done") or []:
-        if isinstance(name, str) and "/" not in name and (files_inbox() / name).is_file():
-            out.append(f"Inbox/{name}")
-    return out
-
-
-async def get_bring(_: web.Request) -> web.Response:
-    if not setup_open():
-        return json_error("Setup is finished.", 409)
-    found = await asyncio.to_thread(_found_view)
-    pack = await asyncio.to_thread(mac_bridge, "bring-status") or {"state": "idle"}
-    # The page opens the Importer straight at these, one after the other: the owner already chose them here.
-    pack["ready"] = await asyncio.to_thread(ready_zips, pack)
-    return web.json_response({**found, "pack": pack, "importer": await asyncio.to_thread(importer_state),
-                              "step": load_state().get("bring")})
-
-
-async def post_bring_start(request: web.Request) -> web.Response:
-    """Bring them in / Bring my AI: get the Importer ready, and pack what the owner ticked on the Mac."""
-    if not setup_open():
-        return json_error("Setup is finished.", 409)
-    try:
-        body = await request.json()
-    except ValueError:
-        body = {}
-    ids = [i for i in (body.get("ids") or []) if i in BRING_SOURCES] if isinstance(body, dict) else []
-    await asyncio.to_thread(start_importer_install)
-    if ids:
-        reply = await asyncio.to_thread(mac_bridge, "bring-pack " + ",".join(ids))
-        if not reply or not reply.get("ok"):
-            return json_error("Your Mac couldn't start copying. Try again." if reply else
-                              "This Wizard app can't bring things from your Mac. Update WizardOS for Mac, then try again.", 409)
-    return await get_bring(request)
-
-
-async def post_bring_open(request: web.Request) -> web.Response:
-    """A found ChatGPT or Claude app: open that provider's export page in the Mac's browser (only these two links)."""
-    if not setup_open():
-        return json_error("Setup is finished.", 409)
-    try:
-        body = await request.json()
-    except ValueError:
-        body = {}
-    url = BRING_APPS.get(body.get("id")) if isinstance(body, dict) and isinstance(body.get("id"), str) else None
-    if not url:
-        return json_error("Unknown link.")
-    return web.json_response({"opened": await asyncio.to_thread(open_on_mac, url)})
-
-
-async def post_bring_done(request: web.Request) -> web.Response:
-    """Continue or Not now: remember it, and remove the zips the Mac made (they hold unscrubbed chats)."""
-    try:
-        body = await request.json()
-    except ValueError:
-        body = {}
-    skipped = bool(body.get("skipped")) if isinstance(body, dict) else False
-    save_state(bring="skipped" if skipped else "done")
-    await asyncio.to_thread(mac_bridge, "bring-clean")
-    return web.json_response(public_state())
-
-
-_HOP = {"host", "origin", "referer", "connection", "keep-alive", "transfer-encoding", "te", "upgrade", "cookie",
-        "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest", "content-length", "accept-encoding"}
-
-
-async def importer_proxy(request: web.Request) -> web.StreamResponse:
-    """/importer/* -> the Importer app on this VM, only while setup is open. Streams both ways (exports are big)."""
-    if not setup_open():
-        return json_error("Setup is finished. Open the Importer in Wizard.", 404)
-    origin = await asyncio.to_thread(importer_origin)
-    if not origin:
-        return json_error("The Importer isn't ready yet.", 503)
-    tail = request.match_info.get("tail", "")
-    url = f"{origin}/{tail}" + (f"?{request.query_string}" if request.query_string else "")
-    headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP}
-    headers["Host"] = f"127.0.0.1:{IMPORTER_PORT}"
-    if request.method not in ("GET", "HEAD"):
-        headers["Origin"] = f"http://127.0.0.1:{IMPORTER_PORT}"
-    if request.content_length is not None:
-        headers["Content-Length"] = str(request.content_length)
-    body = request.content if request.method not in ("GET", "HEAD") and request.can_read_body else None
-    timeout = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=3600)
-    async with aiohttp.ClientSession(timeout=timeout, auto_decompress=False) as session:
-        try:
-            async with session.request(request.method, url, headers=headers, data=body, allow_redirects=False) as up:
-                out = web.StreamResponse(status=up.status)
-                for k, v in up.headers.items():
-                    if k.lower() in ("content-type", "cache-control", "content-security-policy", "x-content-type-options",
-                                     "referrer-policy", "location", "content-encoding"):
-                        out.headers[k] = v
-                await out.prepare(request)
-                async for chunk in up.content.iter_chunked(1 << 16):
-                    await out.write(chunk)
-                await out.write_eof()
-                return out
-        except aiohttp.ClientConnectorError:
-            forget_importer_origin()   # restarted on another port: look it up again next time
-            return json_error("The Importer isn't ready yet.", 503)
-
-
-async def brand_app_mark(request: web.Request) -> web.StreamResponse:
-    """The Importer's tiles use the shell's brand marks (/wizard-os-home/brand/apps/<id>.svg)."""
-    name = request.match_info.get("name", "")
-    path = BRAND_APPS / name
-    if not re.fullmatch(r"[a-z0-9-]+\.svg", name) or not path.is_file():
-        raise web.HTTPNotFound()
-    return web.FileResponse(path, headers={"Cache-Control": "max-age=3600"})
-
-
 def build_app() -> web.Application:
     app = web.Application(client_max_size=8 * 1024 * 1024,
                           middlewares=[note_changes, json_api_errors, serve_owner_only, same_origin_mutations])
@@ -3059,12 +2757,6 @@ def build_app() -> web.Application:
         web.post("/api/agent-import", post_agent_import),
         web.post("/api/agent-import/undo", post_agent_import_undo),
         web.get("/api/agent-import", get_agent_import),
-        web.get("/api/bring", bring_switched(get_bring)),
-        web.post("/api/bring/start", bring_switched(post_bring_start)),
-        web.post("/api/bring/done", bring_switched(post_bring_done)),
-        web.post("/api/bring/open", bring_switched(post_bring_open)),
-        web.route("*", "/importer/{tail:.*}", bring_switched(importer_proxy)),
-        web.get("/wizard-os-home/brand/apps/{name}", bring_switched(brand_app_mark)),
         web.static("/static", STATIC),
     ])
     # Import by file so source-loaded contract tests and the systemd entrypoint use

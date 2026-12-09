@@ -35,7 +35,7 @@ class ShortSetupPages(unittest.TestCase):
             self.assertLessEqual(len(line.split()), 12, line)
 
     def test_notes_outside_more_stay_short(self) -> None:
-        for step in ("1", "2", "3", "bring", "4", "5"):
+        for step in ("1", "2", "3", "4", "5"):
             for note in re.findall(r'<p class="note[^"]*"[^>]*>(.*?)</p>', outside_more(section(step)), re.S):
                 self.assertLessEqual(words(note), 12, f"step {step}: {note}")
 

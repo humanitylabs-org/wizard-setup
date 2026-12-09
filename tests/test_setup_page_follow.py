@@ -77,14 +77,10 @@ console.log(JSON.stringify({ before, after: current }))
     def test_a_step_moved_on_the_other_device_shows_here(self):
         out = self.run_node("""
 viaPhone = true; current = 3
-answers = [{ setup: SETUP_KIND, step: 'bring', stepBy: 'mac', stepAt: 5 }]
-await follow()
-const bring = current
 answers = [{ setup: SETUP_KIND, step: '4', stepBy: 'mac', stepAt: 6 }]
 await follow()
-console.log(JSON.stringify({ bring, phoneStep: current, shown }))
+console.log(JSON.stringify({ phoneStep: current, shown }))
 """)
-        self.assertEqual(out['bring'], 'bring', 'the phone shows the Bring step too (it can skip it)')
         self.assertEqual(out['phoneStep'], 5, "the Mac's phone step is this phone: on to Start chatting")
         self.assertTrue(all(follow for _, follow in out['shown']), 'a followed step is not posted back')
 
