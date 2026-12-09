@@ -357,7 +357,7 @@ class BringPage(unittest.TestCase):
         # Phone is step 4, the first chat 5. The Bring step is its own section between Waking and Phone.
         # No phone step any more (Miguel, 8 Dec): five dots; the phone section stays but is never shown.
         self.assertEqual(self.html.count('<i class="dot"></i>'), 5)
-        for n, heading in (("bring", "Bring what your old AI knows"), ("4", "Use <span"), ("5", "Give it its first job")):
+        for n, heading in (("bring", "Bring what your old AI knows"), ("4", "Talk to <span"), ("5", "Give it its first job")):
             section = self.html.split(f'<section data-step="{n}"', 1)[1].split("</section>", 1)[0]
             self.assertIn(heading, section)
         order = [self.html.index(f'<section data-step="{n}"') for n in ("3", "bring", "4")]

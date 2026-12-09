@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Every Mac setup page is a title, one short line and its buttons (try-wizard#327, Miguel 7 Dec: "onboarding has far
-too many words"). Longer words sit under a small More (`<details class="more">`), and the phone step is Get the app +
+too many words"). Longer words sit under a small More (`<details class="more">`), and the phone step is Get the companion app +
 Connect, nothing else. The browser proof (word counts per page and per Tailscale state) is in the PR; these checks keep
 the page from growing its paragraphs back."""
 
@@ -42,7 +42,7 @@ class ShortSetupPages(unittest.TestCase):
     def test_phone_step_is_get_the_app_and_connect(self) -> None:
         phone = section("4")
         self.assertNotIn('class="lead"', phone, "the phone step has no explanation paragraph")
-        self.assertEqual(re.findall(r'<p class="stepno">(.*?)</p>', phone), ["1 · Get the app", "2 · Connect"])
+        self.assertEqual(re.findall(r'<p class="stepno">(.*?)</p>', phone), ["1 · Get the companion app", "2 · Connect"])
         # The Android install help is under More; the QR stays in view.
         self.assertRegex(phone, r'id="apkQr".*?<details class="more"><summary>More</summary><p>Scan with your Android')
         self.assertIn("brief: true", PAGE, "the shared phone-connect component shows one short line per state")
