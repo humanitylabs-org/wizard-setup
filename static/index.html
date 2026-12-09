@@ -42,6 +42,17 @@
     background: var(--accent); color: white; }
   .waitextras .wc-go:hover { filter: brightness(1.08); }
   section[data-step="3"] .installline { margin: 14px 0 0; text-align: center; }
+  /* Once the Wizard is awake (James walkthrough, 9 Dec): what still runs underneath is one small muted line that
+     says what it is, no bar, so it never reads as the Wizard still loading. */
+  .installline.bg { height: auto; margin: 0 0 14px; font-size: 11.5px; opacity: .75; }
+  .installline.bg .bar { display: none; }
+  /* The Tailscale card folds to one checked line once the owner says it's done (remembered on this device). */
+  .waitextras .wc-done { margin-left: 10px; background: none; border: 0; color: var(--dim); font-size: 13px; cursor: pointer; padding: 10px 4px; }
+  .waitextras .wc-done:hover { color: inherit; text-decoration: underline; }
+  .waitextras .wc-ready { display: none; margin: 0; font-size: 13.5px; color: var(--dim); }
+  .waitextras.ready { padding: 12px 20px; }
+  .waitextras.ready > :not(.wc-ready) { display: none; }
+  .waitextras.ready .wc-ready { display: block; }
   h1 { font-size: 28px; font-weight: 650; margin: 0 0 8px; letter-spacing: -.2px; }
   p.lead { color: var(--dim); margin: 0 0 26px; line-height: 1.5; font-size: 15px; }
   p.lead:empty { display: none; }
@@ -278,7 +289,8 @@
     <div class="waitextras hidden" id="waitExtras">
       <p class="wc-title">Want to talk to <span class="wname">your Wizard</span> from your phone later?</p>
       <p class="wc-note">Create your free Tailscale account now. It's how your phone reaches <span class="wname">your Wizard</span>, privately. Optional.</p>
-      <a class="wc-go" href="https://login.tailscale.com/start" target="_blank" rel="noopener" id="tailscaleLink">Create your free Tailscale account</a>
+      <a class="wc-go" href="https://login.tailscale.com/start" target="_blank" rel="noopener" id="tailscaleLink">Create your free Tailscale account</a><button type="button" class="wc-done" id="tailscaleDone">I've done this</button>
+      <p class="wc-ready">Tailscale account ready ✓</p>
     </div>
     <div class="actions"><button class="ghost" id="back3" data-back="2">Change brain</button><button class="primary" id="next3" disabled>Continue</button></div>
   </section>
@@ -377,7 +389,14 @@ async function pollVoice() {
   voiceShown = Math.max(voiceShown, fraction)
   $('#installLine').classList.remove('hidden')
   $('#installBar').style.width = `${Math.round(voiceShown * 1000) / 10}%`
-  $('#installText').textContent = statusLine(downloading ? 'Installing local voice' : (v.stage || 'Installing local voice'), voiceShown)
+  $('#installText').textContent = voiceLine(downloading, v.stage, voiceShown)
+}
+// Local voice runs on after the Wizard is awake (James walkthrough, 9 Dec): a bare 'a few minutes left' next to
+// '<name> is awake' read as the Wizard still loading, so this line always says what it is.
+function voiceLine(downloading, stage, fraction) {
+  const what = downloading ? 'Downloading local voice' : 'Setting up local voice'
+  const left = etaWords(fraction)
+  return left ? `${what} in the background · ${left}` : `${what} in the background`
 }
 function watchVoice() {
   if (preboot || voiceTimer || state.done) return
@@ -388,9 +407,21 @@ function watchVoice() {
 // optional card (a free Tailscale account, for the phone later). No rotating facts, no disabled Continue meanwhile.
 function waitExtras(on) {
   $('#waitExtras').classList.toggle('hidden', !on)
+  $('#waitExtras').classList.toggle('ready', tailscaleReady())
+  // Off the wait (awake, later steps) the line is only what still runs underneath: small and muted.
+  $('#installLine').classList.toggle('bg', !on && !preboot)
   $('#next3').classList.toggle('hidden', on)
   if (on) $('#h3').after($('#installLine')); else $('main.card > .top').after($('#installLine'))   // back on top for later steps
 }
+
+// 'I've done this' (James walkthrough, 9 Dec): the optional Tailscale card folds to one checked line, remembered on
+// this device across reloads (the Mac's early page and WizardOS's page each keep their own copy).
+const TAILSCALE_READY = 'wizardSetupTailscaleReady'
+function tailscaleReady() { try { return localStorage.getItem(TAILSCALE_READY) === '1' } catch { return false } }
+$('#tailscaleDone').addEventListener('click', () => {
+  try { localStorage.setItem(TAILSCALE_READY, '1') } catch {}
+  $('#waitExtras').classList.add('ready')
+})
 
 // One onboarding on two devices (try-wizard#342): the owner's phone opens this same page on the Wizard's private
 // address under /wizard-setup/ (the Mac at the root), so every call goes under the path the page was opened at.
