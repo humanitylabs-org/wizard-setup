@@ -220,6 +220,22 @@ class PageWhileInstalling(unittest.TestCase):
             self.assertEqual(json.loads(out), ["almost done", "almost done", "about 1 min left", "about 1 min left", "about 1 min left", "about 2 min left",
                                                "about 3 min left", "about 5 min left", "a few minutes left", "a few minutes left", "a few minutes left"])
 
+    def test_tailscale_card_folds_once_done(self):
+        # James walkthrough, 9 Dec: the optional card can be put away; remembered on this device across reloads.
+        self.assertIn('id="tailscaleDone">I\'ve done this</button>', PAGE)
+        self.assertIn('<p class="wc-ready">Tailscale account ready ✓</p>', PAGE)
+        self.assertIn("localStorage.setItem(TAILSCALE_READY, '1')", PAGE)
+        extras = PAGE.split("function waitExtras(on) {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("$('#waitExtras').classList.toggle('ready', tailscaleReady())", extras)
+
+    def test_line_under_awake_says_what_runs_in_the_background(self):
+        # James walkthrough, 9 Dec: a bare 'a few minutes left' under '<name> is awake' read as still loading.
+        line = PAGE.split("function voiceLine(downloading, stage, fraction) {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("'Downloading local voice' : 'Setting up local voice'", line)
+        self.assertIn("`${what} in the background · ${left}`", line)
+        self.assertIn("$('#installLine').classList.toggle('bg', !on && !preboot)", PAGE)
+        self.assertNotIn("statusLine(downloading ? 'Installing local voice'", PAGE)
+
     def test_install_line_is_one_stable_line_that_never_goes_back(self):
         css = PAGE.split(".installline {", 1)[1].split("}", 1)[0]
         for rule in ("white-space: nowrap", "text-overflow: ellipsis", "font-variant-numeric: tabular-nums", "height:"):
