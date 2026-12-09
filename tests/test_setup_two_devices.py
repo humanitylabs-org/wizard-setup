@@ -106,7 +106,6 @@ class TwoDevices(unittest.TestCase):
             patch.object(server, "owner_login", return_value=OWNER),
             patch.object(server, "serve_setup_route", side_effect=lambda on: self.routes.append(on) or on),
             patch.object(server, "private_first", side_effect=self._pf),
-            patch.object(server, "bring_offered", side_effect=self._no),
             # Hermetic: never the test machine's own Tailscale (its phones would count as "the phone came").
             patch.object(server, "phone_that_opened_wizard", return_value=None),
             patch.object(server, "warm_certificate", return_value=None),
@@ -155,7 +154,7 @@ class TwoDevices(unittest.TestCase):
             out["stranger"] = (await c.get("/api/state", headers=stranger)).status
             out["no login"] = (await c.get("/api/state", headers={k: v for k, v in PHONE.items()
                                                                    if k != "Tailscale-User-Login"})).status
-            out["mac only"] = [(await c.get(p, headers=PHONE)).status for p in ("/api/bring", "/api/agent-import")]
+            out["mac only"] = [(await c.get(p, headers=PHONE)).status for p in ("/api/agent-import",)]
             out["mac only"].append((await c.post("/api/phone/open", json={"kind": "signin"}, headers=PHONE)).status)
             out["page"] = (await c.get("/", headers=PHONE)).status
             phone = await (await c.get("/api/state", headers=PHONE)).json()
@@ -164,7 +163,7 @@ class TwoDevices(unittest.TestCase):
         out, phone, mac = self.run_with(steps)
         self.assertEqual(out["stranger"], 403)
         self.assertEqual(out["no login"], 403)
-        self.assertEqual(out["mac only"], [404, 404, 404])
+        self.assertEqual(out["mac only"], [404, 404])
         self.assertEqual(out["page"], 200)
         # The phone opens at the step the Mac is on, with the Mac's answers, and knows it is the phone.
         self.assertEqual((phone["setup"], phone["step"], phone["name"], phone["viaPhone"]),
@@ -336,26 +335,6 @@ class TwoDevices(unittest.TestCase):
 
     async def _none(self):
         return None
-
-    def test_the_bring_step_shows_on_the_phone_but_its_work_stays_on_the_mac(self):
-        server.save_state(name="Merlin", brain={"kind": "apikey"}, verified=True, step="bring")
-
-        async def on():
-            return True
-
-        async def steps(c):
-            phone = {**PHONE, "Origin": f"https://{HOST}:8796"}
-            found = (await c.get("/api/bring", headers=PHONE)).status
-            start = (await c.post("/api/bring/start", json={"ids": []}, headers=phone)).status
-            importer = (await c.get("/importer/", headers=PHONE)).status
-            skip = await c.post("/api/bring/done", json={"skipped": True}, headers=phone)
-            return found, start, importer, skip.status, await skip.json()
-        with patch.object(server, "bring_offered", side_effect=on), patch.object(server, "mac_bridge", return_value=None), \
-             patch.object(server, "_found_view", return_value={"found": []}), patch.object(server, "ready_zips", return_value=[]), \
-             patch.object(server, "importer_state", return_value={}):
-            found, start, importer, skip, body = self.run_with(steps)
-        self.assertEqual((found, start, importer, skip), (200, 404, 404, 200))
-        self.assertEqual(body["bring"], "skipped")
 
     def test_a_mac_set_up_before_this_version_gives_a_later_phone_its_name(self):
         server.save_state(name="Merlin", brain={"kind": "apikey"}, verified=True, done=True, firstSessionId="wizard_1")
