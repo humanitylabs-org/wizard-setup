@@ -190,12 +190,35 @@ class PageWhileInstalling(unittest.TestCase):
         self.assertIn("$('#next3').classList.toggle('hidden', on)", extras)
         self.assertIn("$('#h3').after($('#installLine')); else $('main.card > .top').after($('#installLine'))", extras)
         self.assertIn('href="https://login.tailscale.com/start" target="_blank"', PAGE)
-        self.assertIn("While you wait: create your free Tailscale account", PAGE)
+        # Miguel, 9 Dec: the same words as the desktop's phone sheet, safe for someone who never heard of Tailscale.
+        self.assertIn('Want to talk to <span class="wname">your Wizard</span> from your phone later?', PAGE)
+        self.assertIn("Create your free Tailscale account now. It's how your phone reaches <span class=\"wname\">your Wizard</span>, privately. Optional.", PAGE)
+        self.assertNotIn("While you wait", PAGE)
+        self.assertNotIn("Get Wizard on your phone", PAGE)
         self.assertNotIn("WAIT_FACTS", PAGE)
         self.assertIn("min left`", PAGE)
         self.assertIn("'a few minutes left'", PAGE)
         line = PAGE.split("function statusLine(what, fraction) {", 1)[1].split("\n}", 1)[0]
         self.assertIn("return etaWords(fraction) || what", line)
+
+    def test_time_left_rule(self):
+        # Miguel, 9 Dec (the same rule in the Mac window): above 5 minutes 'a few minutes left'; at 5 minutes or less
+        # 'about N min left'; under a minute 'almost done'. No estimate yet: 'a few minutes left'.
+        words = PAGE.split("function timeLeftWords(seconds) {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (seconds < 60) return 'almost done'", words)
+        self.assertIn("if (seconds > 5 * 60) return 'a few minutes left'", words)
+        self.assertIn("return `about ${Math.max(1, Math.round(seconds / 60))} min left`", words)
+        self.assertNotIn("about a minute left", PAGE)
+        eta = PAGE.split("function etaWords(fraction) {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (now - t0 < 20000 || !(rate > 0)) return 'a few minutes left'", eta)
+        self.assertIn("return timeLeftWords((1 - fraction) / rate)", eta)
+        # Run the real function once (node is on the dev boxes; CI without it just keeps the text checks above).
+        import shutil, subprocess
+        if shutil.which("node"):
+            js = "function timeLeftWords(seconds) {" + words + "\n}\nconsole.log(JSON.stringify([5, 59, 60, 61, 89, 90, 180, 300, 301, 600, 3600].map(timeLeftWords)))"
+            out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout.strip()
+            self.assertEqual(json.loads(out), ["almost done", "almost done", "about 1 min left", "about 1 min left", "about 1 min left", "about 2 min left",
+                                               "about 3 min left", "about 5 min left", "a few minutes left", "a few minutes left", "a few minutes left"])
 
     def test_install_line_is_one_stable_line_that_never_goes_back(self):
         css = PAGE.split(".installline {", 1)[1].split("}", 1)[0]
