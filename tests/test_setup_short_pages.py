@@ -49,10 +49,9 @@ class ShortSetupPages(unittest.TestCase):
 
     def test_longer_words_are_kept_under_more(self) -> None:
         self.assertRegex(section("2"), r'<details class="more"><summary>More</summary><p>Make one under API Keys')
-        # The first message is always in view and editable, never under More (Miguel, 8 Dec).
+        # Chat onboarding (Miguel, 10 Dec 2026): no first message here; the first chat opens on its scripted welcome.
         self.assertNotIn('<details', section("5"))
-        self.assertIn('<label class="firstlabel" for="firstTask">Your first message:</label>', section("5"))
-        self.assertRegex(section("5"), r'<textarea class="bubble firsttask" id="firstTask"')
+        self.assertNotIn('firstTask', section("5"))
 
 
 

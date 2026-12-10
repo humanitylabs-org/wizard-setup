@@ -51,6 +51,7 @@ class FakeAgentService:
         self.seen = 0
         self.sessions = []
         self.runs = []
+        self.prefs = None   # a Service that keeps ui-preferences (chat onboarding); None = an older one (404)
 
     def app(self):
         async def get_settings(_):
@@ -77,8 +78,14 @@ class FakeAgentService:
             self.runs.append(await request.json())
             return web.json_response({"run_id": "r1"})
 
+        async def put_prefs(request):
+            if self.prefs is None:
+                return web.json_response({"error": "not_found"}, status=404)
+            self.prefs = {**self.prefs, **await request.json()}
+            return web.json_response(self.prefs)
+
         app = web.Application()
-        app.add_routes([web.get("/wizard/v1/settings", get_settings), web.put("/wizard/v1/settings", put_settings),
+        app.add_routes([web.put("/wizard/v1/ui-preferences", put_prefs), web.get("/wizard/v1/settings", get_settings), web.put("/wizard/v1/settings", put_settings),
                         web.post("/wizard/v1/setup/seen", seen), web.post("/wizard/hermes/api/sessions", sessions),
                         web.patch("/wizard/hermes/api/sessions/{id}", patch_session),
                         web.post("/wizard/hermes/v1/runs", runs)])
@@ -201,6 +208,21 @@ class TwoDevices(unittest.TestCase):
         with patch.object(server, "_phone_status", side_effect=serving), patch.object(server, "phone_apps", side_effect=apps):
             before, after = self.run_with(steps)
         self.assertEqual((before, after), ("serving", "phone_seen"))
+
+    def test_finish_hands_the_first_chat_to_chat_onboarding(self):
+        """Miguel, 10 Dec 2026: no improvised first answer; the Meet chat opens on the scripted welcome."""
+        server.save_state(name="Merlin", brain={"kind": "apikey"}, verified=True, step="5")
+        self.service.prefs = {}
+
+        async def steps(c):
+            return await (await c.post("/api/finish")).json()
+        answer = self.run_with(steps)
+        sid = self.service.sessions[0]["id"]
+        self.assertEqual(self.service.runs, [], "no first run: the chat onboarding speaks first")
+        onb = self.service.prefs["chatOnboarding"]
+        self.assertEqual((onb["chat"], onb["at"], onb["log"]), (sid, "welcome", []))
+        self.assertRegex(onb["startedAt"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertTrue(answer["done"])
 
     def test_finishing_on_both_devices_makes_one_first_chat(self):
         server.save_state(name="Merlin", brain={"kind": "apikey"}, verified=True, step="5")
