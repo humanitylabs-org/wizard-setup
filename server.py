@@ -2189,7 +2189,7 @@ async def start_chat_onboarding(session_id: str) -> bool:
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     try:
         status, saved = await shell("PUT", "/wizard/v1/ui-preferences", {"chatOnboarding": {
-            "chat": session_id, "startedAt": started, "at": "welcome", "log": []}},
+            "chat": session_id, "startedAt": started, "host": "mac", "at": "welcome", "log": []}},
             timeout=10, headers={"Origin": PUBLIC_UX_ORIGIN})
     except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
         return False
