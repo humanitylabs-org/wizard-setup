@@ -55,6 +55,10 @@ def default_model(provider):
     options = _PROVIDER_MODELS.get(provider) or []
     if not options:
         raise RuntimeError(f"No default model is known for {provider}.")
+    if provider == "anthropic":
+        # A new box starts on Opus (Miguel, 10 Dec 2026: "let's make Opus the first model they start with"): the newest
+        # Opus Hermes lists (its list is newest first, Fable ahead of Opus), else Hermes' own first choice.
+        return next((m for m in options if isinstance(m, str) and m.startswith("claude-opus-")), options[0])
     return options[0]
 
 
