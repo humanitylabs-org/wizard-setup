@@ -2183,6 +2183,20 @@ def first_message(body, name: str) -> str:
     return FIRST_TASK.format(name=name)
 
 
+async def start_chat_onboarding(session_id: str) -> bool:
+    """Hand the first chat to Wizard UX's chat onboarding: the box-wide ui-preference it reads (`chatOnboarding`, kept
+    by the Agent Service so every device and a reload see the same step). True once the Service kept it."""
+    started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:
+        status, saved = await shell("PUT", "/wizard/v1/ui-preferences", {"chatOnboarding": {
+            "chat": session_id, "startedAt": started, "host": "mac", "at": "welcome", "log": []}},
+            timeout=10, headers={"Origin": PUBLIC_UX_ORIGIN})
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
+        return False
+    kept = saved.get("chatOnboarding") if isinstance(saved, dict) else None
+    return status < 300 and isinstance(kept, dict) and kept.get("chat") == session_id
+
+
 async def post_finish(request: web.Request) -> web.Response:
     """Open the first chat the way Wizard UX does (through the Agent Service) and start its first run.
 
@@ -2232,11 +2246,16 @@ async def _post_finish(state: dict[str, Any], body: Any = None) -> web.Response:
     if status >= 300:
         return json_error(f"Could not open your first chat ({status}).", 502)
     await shell("PATCH", f"/wizard/hermes/api/sessions/{session_id}", {"title": f"Meet {name}", **pin})
-    status, run = await shell("POST", "/wizard/hermes/v1/runs", {
-        "session_id": session_id, "input": first_message(body or {}, name), **pin},
-        headers={"Idempotency-Key": uuid.uuid4().hex})
-    if status >= 300:
-        return json_error(f"Your Wizard could not start its first task ({status}).", 502)
+    # Chat onboarding (Miguel, 10 Dec 2026): the first chat opens on Wizard UX's scripted welcome and three steps
+    # (core/chat-onboarding.js), never an improvised first answer. The owner's own changed words, a private brain, or a
+    # Service that can't keep the onboarding state still get the first run as before.
+    own_words = isinstance(body, dict) and isinstance(body.get("message"), str) and body["message"].strip()
+    if private or own_words or not await start_chat_onboarding(session_id):
+        status, run = await shell("POST", "/wizard/hermes/v1/runs", {
+            "session_id": session_id, "input": first_message(body or {}, name), **pin},
+            headers={"Idempotency-Key": uuid.uuid4().hex})
+        if status >= 300:
+            return json_error(f"Your Wizard could not start its first task ({status}).", 502)
     save_state(done=True, firstSessionId=session_id, firstSessionOpened=True, finishedAt=time.time())
     if private:
         return web.json_response({"target": f"{PUBLIC_UX_ORIGIN}{UX_PATH}?agent={private['agent']}", **public_state()})
