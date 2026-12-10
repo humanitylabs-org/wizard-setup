@@ -260,7 +260,10 @@ class BrainScript(unittest.TestCase):
         config.save_env_value = lambda k, v: self.env.__setitem__(k, v)
         config.remove_env_value = lambda k: self.env.pop(k, None) is not None
         models = types.ModuleType("hermes_cli.models")
-        models._PROVIDER_MODELS = {"anthropic": ["claude-fable-5-2"]}
+        # Hermes v0.23.3's own list (hermes_cli/models_catalog_static.py): newest first, Fable ahead of Opus.
+        models._PROVIDER_MODELS = {"anthropic": ["claude-fable-5-2", "claude-fable-5.1", "claude-fable-5", "claude-opus-5-5",
+                                                 "claude-opus-5", "claude-sonnet-5", "claude-opus-4-8"]}
+        self.catalog = models
         self.modules = patch.dict(sys.modules, {"hermes_cli": types.ModuleType("hermes_cli"),
                                                 "hermes_cli.config": config, "hermes_cli.models": models})
         self.modules.start()
@@ -287,8 +290,8 @@ class BrainScript(unittest.TestCase):
         self.assertEqual(body, {"grant_type": "authorization_code", "code": "c0de", "redirect_uri": REDIRECT,
                                 "client_id": CLIENT_ID, "code_verifier": "ver", "state": "st", "expires_in": 31536000})
         self.assertEqual(self.env, {"ANTHROPIC_TOKEN": "sk-ant-oat01-" + "x" * 60})
-        self.assertEqual(self.models, [("anthropic", "https://api.anthropic.com", "claude-fable-5-2")])
-        self.assertEqual(self.said, [{"kind": "claude", "provider": "anthropic", "model": "claude-fable-5-2",
+        self.assertEqual(self.models, [("anthropic", "https://api.anthropic.com", "claude-opus-5-5")])
+        self.assertEqual(self.said, [{"kind": "claude", "provider": "anthropic", "model": "claude-opus-5-5",
                                       "label": "Claude account"}])
         self.assertNotIn("sk-ant", json.dumps(self.said), "the credential never leaves the engine")
 
@@ -300,6 +303,16 @@ class BrainScript(unittest.TestCase):
         finally:
             TokenEndpoint.answer = (200, {"access_token": "sk-ant-oat01-" + "x" * 60, "expires_in": 31536000})
         self.assertEqual(self.env, {})
+
+    def test_a_new_box_starts_on_the_newest_opus_hermes_lists(self):
+        """Miguel, 10 Dec 2026: Opus is the first model, not Fable; with no Opus listed, Hermes' own first choice."""
+        self.run_command("claudetoken", {"token": "***" + "t" * 60})
+        self.run_command("apikey", {"provider": "anthropic", "key": "***" + "k" * 30})
+        self.assertEqual([m for _, _, m in self.models], ["claude-opus-5-5", "claude-opus-5-5"])
+        self.catalog._PROVIDER_MODELS = {"anthropic": ["claude-fable-5-2", "claude-sonnet-5"]}
+        self.assertEqual(self.brain.default_model("anthropic"), "claude-fable-5-2")
+        self.catalog._PROVIDER_MODELS = {"openai-codex": ["gpt-6-sol"]}
+        self.assertEqual(self.brain.default_model("openai-codex"), "gpt-6-sol", "other providers keep Hermes' first")
 
     def test_an_anthropic_key_afterwards_replaces_the_claude_sign_in(self):
         self.env["ANTHROPIC_TOKEN"] = "sk-ant-oat01-old"
