@@ -49,8 +49,9 @@
   /* The Tailscale card folds to one checked line once the owner says it's done (remembered on this device). */
   .waitextras .wc-done { margin-left: 10px; background: none; border: 0; color: var(--dim); font-size: 13px; cursor: pointer; padding: 10px 4px; }
   .waitextras .wc-done:hover { color: inherit; text-decoration: underline; }
-  .waitextras .wc-ready { display: none; margin: 0; font-size: 13.5px; color: var(--dim); }
-  .waitextras.ready { padding: 12px 20px; }
+  .waitextras .wc-ready { display: none; margin: 0; font-size: 12.5px; color: var(--dim); text-align: center; opacity: .8; }
+  /* Folded, it is just a quiet centred line under the progress, no box (Miguel, 11 Dec: the boxed line looked off). */
+  .waitextras.ready { padding: 0; margin-top: 10px; background: none; border: 0; box-shadow: none; }
   .waitextras.ready > :not(.wc-ready) { display: none; }
   .waitextras.ready .wc-ready { display: block; }
   h1 { font-size: 28px; font-weight: 650; margin: 0 0 8px; letter-spacing: -.2px; }
@@ -290,7 +291,7 @@
       <p class="wc-title">Want to talk to <span class="wname">your Wizard</span> from your phone later?</p>
       <p class="wc-note">Create your free Tailscale account now. It's how your phone reaches <span class="wname">your Wizard</span>, privately. Optional.</p>
       <a class="wc-go" href="https://login.tailscale.com/start" target="_blank" rel="noopener" id="tailscaleLink">Create your free Tailscale account</a><button type="button" class="wc-done" id="tailscaleDone">I've done this</button>
-      <p class="wc-ready">Tailscale account ready ✓</p>
+      <p class="wc-ready">✓ Tailscale account ready</p>
     </div>
     <div class="actions"><button class="ghost" id="back3" data-back="2">Change brain</button><button class="primary" id="next3" disabled>Continue</button></div>
   </section>

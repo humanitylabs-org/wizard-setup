@@ -223,7 +223,7 @@ class PageWhileInstalling(unittest.TestCase):
     def test_tailscale_card_folds_once_done(self):
         # James walkthrough, 9 Dec: the optional card can be put away; remembered on this device across reloads.
         self.assertIn('id="tailscaleDone">I\'ve done this</button>', PAGE)
-        self.assertIn('<p class="wc-ready">Tailscale account ready ✓</p>', PAGE)
+        self.assertIn('<p class="wc-ready">✓ Tailscale account ready</p>', PAGE)
         self.assertIn("localStorage.setItem(TAILSCALE_READY, '1')", PAGE)
         extras = PAGE.split("function waitExtras(on) {", 1)[1].split("\n}", 1)[0]
         self.assertIn("$('#waitExtras').classList.toggle('ready', tailscaleReady())", extras)
