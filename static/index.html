@@ -521,7 +521,7 @@ $$('.choice:not([data-app])').forEach((btn) => btn.addEventListener('click', () 
   $('#err2').textContent = ''
   $('#next2').textContent = brainKind === 'chatgpt' ? 'Waiting for sign-in…' : 'Connect'
   $('#next2').disabled = brainKind === 'chatgpt' || brainKind === 'claude'
-  if (brainKind === 'chatgpt' && preboot) chatgptLater()
+  if (brainKind === 'chatgpt' && chatgptDeferred()) chatgptLater()
   else if (brainKind === 'chatgpt') startCodex()
   else stopCodex()
   if (brainKind === 'claude') queueCodex(startClaude, codexGeneration)
@@ -620,7 +620,10 @@ async function connectClaude() {
   btn.textContent = 'Connect'; btn.disabled = !$('#claudeCode').value.trim()
 }
 
-// ChatGPT's sign-in runs inside WizardOS: while it installs, the choice is kept and the sign-in starts once it is ready.
+// While WizardOS installs, the Mac app runs ChatGPT's device sign-in itself and answers the same start/poll calls as
+// WizardOS's setup (James, 15 Dec 2026: it used to wait until setup finished). Only an older Mac app, which doesn't
+// say `chatgptEarly`, still keeps the choice and leaves the sign-in to WizardOS once it is ready.
+function chatgptDeferred() { return preboot && state.chatgptEarly !== true }
 function chatgptLater() {
   $('#codexNote').textContent = 'You sign in once setup finishes.'
   $('#codexCode').classList.add('hidden'); $('#codexHelp').classList.add('hidden'); $('#codexReopen').classList.add('hidden')
@@ -744,7 +747,7 @@ $('#next2').addEventListener('click', async () => {
     btn.disabled = false; btn.textContent = 'Connect'
     return
   }
-  if (brainKind === 'chatgpt' && preboot) {
+  if (brainKind === 'chatgpt' && chatgptDeferred()) {
     try { state = await api('/api/brain/chatgpt/later', { method: 'POST', body: '{}' }); show(3) } catch (err) { $('#err2').textContent = err.message }
     return
   }

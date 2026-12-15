@@ -1812,6 +1812,37 @@ async def post_claude_token(request: web.Request) -> web.Response:
         return web.json_response(public_state())
 
 
+async def post_codex_token(request: web.Request) -> web.Response:
+    """A ChatGPT sign-in the Mac app finished while WizardOS was still installing: the Mac ran Hermes's own device
+    login (same client and endpoints as hermes_brain.py `codex`) from the page it carries, and hands the tokens over
+    once setup is up. Saved like `codex` saves its own (hermes_brain.py `codextoken`), then the wake-up check follows."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    body = body if isinstance(body, dict) else {}
+    access = str(body.get("access_token", "") or "").strip()
+    refresh = str(body.get("refresh_token", "") or "").strip()
+    if not access:
+        return json_error("Sign in with ChatGPT again.")
+    refused = await refuse_if_private_first()
+    if refused:
+        return refused
+    if load_state().get("done"):
+        return json_error("Setup is already finished.", 409)
+    async with _codex_lifecycle:
+        with _codex_lock:
+            if _codex.get("status") != "idle":
+                return json_error("Cancel ChatGPT sign-in before changing brains.", 409)
+        try:
+            brain = await asyncio.to_thread(brain_exec, "codextoken", {"access_token": access, "refresh_token": refresh})
+        except Exception as error:
+            return json_error(str(error) or "ChatGPT sign-in failed. Sign in again.")
+        save_state(brain=brain, verified=False)
+        await restart_hermes()
+        return web.json_response(public_state())
+
+
 def _session_id(payload: Any) -> str | None:
     if isinstance(payload, dict):
         inner = payload.get("session")
@@ -2764,6 +2795,7 @@ def build_app() -> web.Application:
         web.get("/api/brain/chatgpt", get_codex),
         web.post("/api/brain/chatgpt/open", post_codex_open),
         web.post("/api/brain/chatgpt/cancel", post_codex_cancel),
+        web.post("/api/brain/chatgpt/token", post_codex_token),
         web.post("/api/brain/claude/start", post_claude_start),
         web.post("/api/brain/claude/open", post_claude_open),
         web.post("/api/brain/claude", post_claude),
