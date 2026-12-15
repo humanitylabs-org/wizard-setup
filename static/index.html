@@ -413,13 +413,19 @@ function waitExtras(on) {
   if (on) $('#h3').after($('#installLine')); else $('main.card > .top').after($('#installLine'))   // back on top for later steps
 }
 
-// 'I've done this' (James walkthrough, 9 Dec): the optional Tailscale card folds to one checked line, remembered on
-// this device across reloads (the Mac's early page and WizardOS's page each keep their own copy).
+// 'I've done this' (James walkthrough, 9 Dec): the optional Tailscale card folds to one checked line. The answer is kept
+// on the Wizard (setup.json, `tailscaleReady` in the state, wizard-setup#12): on a Mac the early page and WizardOS's
+// page are two origins with their own localStorage, so the local copy alone came back unfolded once WizardOS took
+// over. The local copy stays as the fallback (an older Mac app answers the call with 404).
 const TAILSCALE_READY = 'wizardSetupTailscaleReady'
-function tailscaleReady() { try { return localStorage.getItem(TAILSCALE_READY) === '1' } catch { return false } }
+function tailscaleReady() {
+  if (state.tailscaleReady === true) return true
+  try { return localStorage.getItem(TAILSCALE_READY) === '1' } catch { return false }
+}
 $('#tailscaleDone').addEventListener('click', () => {
   try { localStorage.setItem(TAILSCALE_READY, '1') } catch {}
   $('#waitExtras').classList.add('ready')
+  api('/api/tailscale-ready', { method: 'POST', body: '{}' }).catch(() => {})
 })
 
 // One onboarding on two devices (try-wizard#342): the owner's phone opens this same page on the Wizard's private
@@ -1051,6 +1057,7 @@ async function follow() {
     if (s.done && !startedDone && s.target) { leave(s.target); return }
     if (s.name && s.name !== state.name) { setName(s.name); if (document.activeElement !== $('#name')) $('#name').value = s.name }
     state = { ...state, ...s }
+    if (s.tailscaleReady === true) $('#waitExtras').classList.add('ready')   // answered on another copy of the page
     if (current === 3 && wakingAway && s.verified) wokeElsewhere()
     // The phone opened this Wizard: the Mac's phone step is done and it moves on by itself, once (Back here stays).
     if (!viaPhone && current === 4 && s.phoneSeen && !phoneMovedOn) { phoneMovedOn = true; setTimeout(() => { if (current === 4) show(5) }, 1500) }

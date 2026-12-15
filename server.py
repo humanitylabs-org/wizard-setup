@@ -207,6 +207,9 @@ def public_state() -> dict[str, Any]:
         "stepAt": state.get("stepAt"),
         "verifyReply": state.get("verifyReply") if state.get("verified") else None,
         "phoneSeen": bool(state.get("phoneSeenAt") or state.get("phoneOpened")),
+        # The optional Tailscale card's "I've done this" (wizard-setup#12). Always present, also when false: the key is
+        # how the Mac app (try-wizard#428) tells this page takes POST /api/tailscale-ready.
+        "tailscaleReady": state.get("tailscaleReady") is True,
         "source": SOURCE,
     }
 
@@ -1162,6 +1165,7 @@ async def json_api_errors(request: web.Request, handler):
 # but answers only where to go (GET / redirects into the Wizard, GET /api/state says done and the first chat), so a
 # phone that is on this page, reopens it later or pairs after setup always lands in the Wizard, never on a dead page.
 SERVE_ROUTES = (("GET", "/"), ("GET", "/healthz"), ("GET", "/api/state"), ("POST", "/api/step"), ("POST", "/api/draft"),
+                ("POST", "/api/tailscale-ready"),
                 ("POST", "/api/name"), ("POST", "/api/portrait"), ("GET", "/api/portrait"), ("POST", "/api/brain"),
                 ("POST", "/api/brain/private"), ("POST", "/api/brain/chatgpt/start"), ("GET", "/api/brain/chatgpt"),
                 ("POST", "/api/brain/chatgpt/open"), ("POST", "/api/brain/chatgpt/cancel"),
@@ -1283,6 +1287,15 @@ async def post_draft(request: web.Request) -> web.Response:
             value = re.sub(bad, " ", str(body.get(field) or ""))[:limit]
             _draft[field] = {"value": value, "by": by, "at": time.time()}
     return web.json_response({"draft": draft_view()})
+
+
+async def post_tailscale_ready(request: web.Request) -> web.Response:
+    """The owner tapped "I've done this" on the optional Tailscale card (wizard-setup#12). Kept in setup.json, not only
+    in the page's localStorage: on a Mac the page runs from two origins (the Mac app's early copy, then WizardOS's), so
+    the answer has to live where both see it. Idempotent; only while setup isn't done."""
+    if not load_state().get("done"):
+        save_state(tailscaleReady=True)
+    return web.json_response(public_state())
 
 
 def draft_view() -> dict[str, Any]:
@@ -2785,6 +2798,7 @@ def build_app() -> web.Application:
         web.get("/api/state", get_state),
         web.post("/api/step", post_step),
         web.post("/api/draft", post_draft),
+        web.post("/api/tailscale-ready", post_tailscale_ready),
         web.post("/api/name", post_name),
         web.post("/api/portrait", post_portrait),
         web.get("/api/portrait", get_portrait),
