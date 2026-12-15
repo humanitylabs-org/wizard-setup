@@ -147,6 +147,94 @@ class ClaudeTokenScript(unittest.TestCase):
         self.assertEqual(self.env, {})
 
 
+ACCESS = "eyJ" + "a" * 60
+REFRESH = "rt_" + "r" * 40
+
+
+class CodexTokenRoute(ClaudeTokenRoute):
+    """POST /api/brain/chatgpt/token: a ChatGPT device login the Mac app finished during the install."""
+
+    def setUp(self):
+        super().setUp()
+        self.exec_result = {"kind": "chatgpt", "provider": "openai-codex", "model": "gpt-x", "label": "ChatGPT account"}
+        server._codex.clear(); server._codex.update(status="idle")
+
+    def test_a_sign_in_finished_on_the_mac_becomes_the_brain_and_setup_goes_on_to_waking(self):
+        status, body = self.post("/api/brain/chatgpt/token", {"access_token": ACCESS, "refresh_token": REFRESH})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.execs, [("codextoken", {"access_token": ACCESS, "refresh_token": REFRESH})])
+        self.assertEqual(self.restarts, [True])
+        self.assertEqual(body["brain"]["kind"], "chatgpt")
+        self.assertEqual(server.load_state()["brain"]["provider"], "openai-codex")
+        self.assertEqual((body["name"], body["verified"]), ("Merlin", False))
+        self.assertNotIn(ACCESS, json.dumps(body)); self.assertNotIn(REFRESH, json.dumps(body))
+
+    def test_no_token_or_a_finished_setup_or_private_first_or_a_running_sign_in_changes_nothing(self):
+        self.assertEqual(self.post("/api/brain/chatgpt/token", {"access_token": " ", "refresh_token": REFRESH})[0], 400)
+        self.assertEqual(self.post("/api/brain/chatgpt/token", [ACCESS])[0], 400)
+        self.pf_on = True
+        self.assertEqual(self.post("/api/brain/chatgpt/token", {"access_token": ACCESS})[0], 409)
+        self.pf_on = False
+        server._codex.update(status="waiting", attempt="a" * 32)
+        self.assertEqual(self.post("/api/brain/chatgpt/token", {"access_token": ACCESS})[0], 409)
+        server._codex.clear(); server._codex.update(status="idle")
+        server.save_state(done=True)
+        self.assertEqual(self.post("/api/brain/chatgpt/token", {"access_token": ACCESS})[0], 409)
+        self.assertEqual(self.execs, [])
+
+    def test_a_refused_sign_in_says_why(self):
+        self.exec_result = RuntimeError("ChatGPT's sign-in finished without a usable sign-in. Sign in again.")
+        status, body = self.post("/api/brain/chatgpt/token", {"access_token": ACCESS, "refresh_token": REFRESH})
+        self.assertEqual(status, 400)
+        self.assertIn("Sign in again", body["error"])
+        self.assertIsNone(server.load_state().get("brain"))
+
+    def test_the_route_is_mac_only(self):
+        # Never published to the phone (try-wizard#342): only the Mac app hands a sign-in over.
+        self.assertNotIn(("POST", "/api/brain/chatgpt/token"), server.SERVE_ROUTES)
+
+
+class CodexTokenScript(unittest.TestCase):
+    """hermes_brain.py `codextoken` saves the tokens the way `codex` saves its own device login."""
+
+    def setUp(self):
+        self.saved, self.models, self.said = [], [], []
+        auth = types.ModuleType("hermes_cli.auth"); auth._utc_now_z = lambda: "2026-12-15T00:00:00Z"
+        auth_codex = types.ModuleType("hermes_cli.auth_codex")
+        auth_codex._codex_base_url = lambda: "https://chatgpt.com/backend-api/codex"
+        auth_codex._save_codex_tokens = lambda tokens, last_refresh=None: self.saved.append((tokens, last_refresh))
+        models = types.ModuleType("hermes_cli.models"); models._PROVIDER_MODELS = {"openai-codex": ["gpt-5.5", "gpt-5"]}
+        self.modules = patch.dict(sys.modules, {"hermes_cli": types.ModuleType("hermes_cli"), "hermes_cli.auth": auth,
+                                                "hermes_cli.auth_codex": auth_codex, "hermes_cli.models": models})
+        self.modules.start()
+        self.brain = load(SETUP / "hermes_brain.py", "wizard_hermes_brain_codextoken_test")
+        self.brain.set_model = lambda provider, base_url, model: self.models.append((provider, base_url, model))
+        self.brain.say = self.said.append
+
+    def tearDown(self):
+        self.modules.stop()
+
+    def run_command(self, payload):
+        with patch.object(sys, "stdin", types.SimpleNamespace(read=lambda: json.dumps(payload))):
+            self.brain.codextoken()
+
+    def test_saves_the_sign_in_like_the_device_login(self):
+        self.run_command({"access_token": ACCESS, "refresh_token": REFRESH})
+        self.assertEqual(self.saved, [({"access_token": ACCESS, "refresh_token": REFRESH}, "2026-12-15T00:00:00Z")])
+        self.assertEqual(self.models, [("openai-codex", "https://chatgpt.com/backend-api/codex", "gpt-5.5")])
+        self.assertEqual(self.said, [{"kind": "chatgpt", "provider": "openai-codex", "model": "gpt-5.5", "label": "ChatGPT account"}])
+
+    def test_refuses_an_empty_or_broken_token(self):
+        for bad in ({"access_token": ""}, {"access_token": "two words"}, {"access_token": ACCESS, "refresh_token": "a b"}):
+            with self.assertRaisesRegex(RuntimeError, "Sign in again"):
+                self.run_command(bad)
+        self.assertEqual(self.saved, [])
+
+    def test_the_command_is_wired(self):
+        src = (SETUP / "hermes_brain.py").read_text()
+        self.assertIn('"codextoken": codextoken', src)
+
+
 class PageWhileInstalling(unittest.TestCase):
     def test_install_line_shows_only_while_the_mac_answers_the_page(self):
         self.assertIn('id="installLine"', PAGE)
@@ -157,9 +245,17 @@ class PageWhileInstalling(unittest.TestCase):
     def test_wake_up_check_waits_for_wizardos_while_it_installs(self):
         self.assertRegex(PAGE, r"async function verify\(\) \{\s*if \(preboot\) \{ waitForWizardOS\(\); return \}")
 
-    def test_chatgpt_is_kept_and_signs_in_once_wizardos_is_ready(self):
-        self.assertIn("if (brainKind === 'chatgpt' && preboot) chatgptLater()", PAGE)
-        self.assertIn("api('/api/brain/chatgpt/later'", PAGE)
+    def test_chatgpt_signs_in_during_the_install_on_a_mac_that_can(self):
+        # James, 15 Dec 2026: ChatGPT signs in right there, like Claude. The Mac app runs the device login and answers
+        # the same start/poll calls; only an older Mac app (no `chatgptEarly`) keeps the deferred sign-in.
+        self.assertIn("function chatgptDeferred() { return preboot && state.chatgptEarly !== true }", PAGE)
+        self.assertIn("if (brainKind === 'chatgpt' && chatgptDeferred()) chatgptLater()\n  else if (brainKind === 'chatgpt') startCodex()", PAGE)
+        self.assertIn("if (brainKind === 'chatgpt' && chatgptDeferred()) {\n    try { state = await api('/api/brain/chatgpt/later'", PAGE)
+        self.assertNotIn("&& preboot) chatgptLater()", PAGE)
+        # The poll treats the Mac's answer like WizardOS's: signed-in moves on to the wait (verify -> waitForWizardOS).
+        poll = PAGE.split("async function pollCodex(attempt, generation) {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("api(`/api/brain/chatgpt?attempt=${encodeURIComponent(attempt)}`)", poll)
+        self.assertIn("show(3)", poll)
 
     def test_portrait_goes_to_the_mac_as_text(self):
         self.assertIn("JSON.stringify({ base64: b64 })", PAGE)
@@ -169,7 +265,7 @@ class PageWhileInstalling(unittest.TestCase):
         self.assertIn("['claude', 'chatgpt', 'apikey', 'private'].includes(pick)", PAGE)
 
     def test_new_words_stay_short(self):
-        for text in ("You sign in once setup finishes.",):
+        for text in ("You sign in once setup finishes.",):   # an older Mac app's deferred ChatGPT
             self.assertIn(text, PAGE)
             self.assertLessEqual(len(text.split()), 12)
 

@@ -4,7 +4,9 @@
 Commands (one JSON object per output line):
   apikey          stdin {"provider": "anthropic"|"openrouter", "key": "..."}
   codex           ChatGPT device login: prints {"status":"waiting","userCode":...}, then {"status":"signed-in",...}
-  claudetoken     stdin {"token"}: the same, for a sign-in the Mac app finished during the install (try-wizard#341).
+  codextoken      stdin {"access_token", "refresh_token"}: the same, for a ChatGPT device login the Mac app finished
+                  during the install (saved like `codex` saves its own)
+  claudetoken     stdin {"token"}: a Claude sign-in the Mac app finished during the install (try-wizard#341).
   claude          stdin {"code", "state", "verifier"}: finish the Claude subscription sign-in (try-wizard#251) the
                   way the wizard-claude app's Claude Code `setup-token` does (one-year credential, user:inference), save
                   it as Hermes' ANTHROPIC_TOKEN and make Anthropic the agent's provider. The credential stays here.
@@ -174,6 +176,25 @@ def codex():
                                            "label": "ChatGPT account"}})
 
 
+def codextoken():
+    """A ChatGPT sign-in the Mac app already finished while WizardOS was still installing: the Mac ran the same device
+    login as `codex` above (same client, same endpoints) and hands over the tokens; saved exactly the way `codex` saves
+    its own, so Hermes refreshes them like any other ChatGPT sign-in."""
+    body = json.loads(sys.stdin.read() or "{}")
+    access, refresh = (str(body.get(k, "") or "").strip() for k in ("access_token", "refresh_token"))
+    for token in (access, refresh):
+        if any(ch.isspace() for ch in token) or len(token) > 16384:
+            raise RuntimeError("ChatGPT's sign-in finished without a usable sign-in. Sign in again.")
+    if not access:
+        raise RuntimeError("ChatGPT's sign-in finished without a usable sign-in. Sign in again.")
+    from hermes_cli.auth import _utc_now_z
+    from hermes_cli.auth_codex import _codex_base_url, _save_codex_tokens
+    _save_codex_tokens({"access_token": access, "refresh_token": refresh}, _utc_now_z())
+    model = default_model("openai-codex")
+    set_model("openai-codex", _codex_base_url(), model)
+    say({"kind": "chatgpt", "provider": "openai-codex", "model": model, "label": "ChatGPT account"})
+
+
 def codexmodels():
     """Hermes' own ChatGPT model list for this sign-in (its catalog when it can reach it), preferred first."""
     models = []
@@ -257,7 +278,8 @@ def soul():
 
 if __name__ == "__main__":
     try:
-        {"apikey": apikey, "codex": codex, "claude": claude, "claudetoken": claudetoken, "soul": soul, "codexmodels": codexmodels,
+        {"apikey": apikey, "codex": codex, "codextoken": codextoken, "claude": claude, "claudetoken": claudetoken,
+         "soul": soul, "codexmodels": codexmodels,
          "usemodel": usemodel, "usage": usage}[sys.argv[1]]()
     except Exception as error:  # surfaced to the onboarding page
         say({"error": str(error) or error.__class__.__name__})
