@@ -233,7 +233,7 @@ class WakeUp(unittest.TestCase):
         body = page.split("async function verify()", 1)[1].split("\n}\n", 1)[0]
         plan = body.split("if (err.data?.planRefused) {", 1)[1].split("return\n", 1)[0]
         self.assertIn("$('#next3').textContent = 'Choose another brain'", plan)
-        self.assertIn("$('#next3').onclick = () => show(2)", plan)
+        self.assertIn("$('#next3').onclick = () => show(2, { fresh: true })", plan)
         self.assertIn("$('#back3').classList.add('hidden')", plan)
         self.assertIn("$('#why3Text').textContent = err.data.detail", body)
 
@@ -248,7 +248,7 @@ class WakeUp(unittest.TestCase):
         self.assertIn("error.data = data", page)
         self.assertIn("if (err.data?.brainRejected) { brainRefused(err.message, err.data.brain); return }", page)
         body = page.split("function brainRefused(", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("show(2)", body)
+        self.assertIn("show(2, { fresh: true })", body)
         self.assertIn("$('#key').value = ''", body)
         self.assertIn("$('#err2').textContent = message", body)
 

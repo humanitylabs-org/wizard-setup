@@ -261,7 +261,7 @@ class OutOfUsage(unittest.TestCase):
         self.assertIn("'Change account'", limit)
         self.assertIn("$('#next3').onclick = () => changeAccount(brain)", limit)
         change = page.split("function changeAccount(brain) {", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("show(2)", change)
+        self.assertIn("show(2, { fresh: true })", change)
         self.assertIn("choice.click()", change)
         self.assertIn("toLocaleTimeString", page.split("function untilWords(iso) {", 1)[1].split("\n}\n", 1)[0])
         self.assertIn("if (err.data?.providerDown) {", body)

@@ -320,11 +320,19 @@ async def apply_shell_name(name: str) -> None:
         raise RuntimeError(f"the Agent Service did not take the name ({status})")
 
 
-async def restart_hermes() -> None:
+async def restart_hermes() -> bool:
+    """Restart the engine; True once Hermes answers again. A slow start is said, never answered as plain success
+    (wizard-setup#14: on a 4 GiB Mac guest it can take minutes, and the page showed only "Connecting")."""
     global _stopped_turn
     await asyncio.to_thread(docker, "restart", "-t", "20", engine(), timeout=120)
     _stopped_turn = False   # a wake-up turn setup stopped waiting for ends with the engine (try-wizard#307)
-    await wait_hermes_ready(timeout=120)
+    return await wait_hermes_ready(timeout=120)
+
+
+def brain_applied(ready: Any) -> web.Response:
+    """The new brain is saved. `starting: true` when Hermes wasn't back yet (wizard-setup#14): the page says so, and
+    the wake-up check that follows keeps waiting for it."""
+    return web.json_response({**public_state(), "starting": ready is False})
 
 
 async def wait_hermes_ready(timeout: float = 60) -> bool:
@@ -1621,8 +1629,7 @@ async def _post_brain(request: web.Request) -> web.Response:
     except Exception as error:
         return json_error(str(error) or "Could not connect that brain.")
     save_state(brain=brain, verified=False)
-    await restart_hermes()
-    return web.json_response(public_state())
+    return brain_applied(await restart_hermes())
 
 
 async def post_codex_start(request: web.Request) -> web.Response:
@@ -1669,13 +1676,15 @@ async def get_codex(request: web.Request) -> web.Response:
                 _codex["openedOnMac"] = opened
         if needs_restart:
             try:
-                await restart_hermes()
+                ready = await restart_hermes()
             except Exception:
                 return json_error("Signed in, but the brain could not restart. Try polling again.", 503)
             with _codex_lock:
                 _codex["restarted"] = True
+                _codex["starting"] = ready is False   # said on the page, like the other brains (wizard-setup#14)
         with _codex_lock:
-            view = {k: _codex[k] for k in ("status", "attempt", "userCode", "url", "openedOnMac", "brain", "error") if k in _codex}
+            view = {k: _codex[k] for k in ("status", "attempt", "userCode", "url", "openedOnMac", "brain", "error",
+                                           "starting") if k in _codex}
         return web.json_response(view, headers={"Cache-Control": "no-store"})
 
 
@@ -1791,8 +1800,7 @@ async def post_claude(request: web.Request) -> web.Response:
             return json_error(str(error) or "Claude sign-in failed. Sign in again.")
         _claude.clear()  # a code works once; the next try starts a new sign-in
         save_state(brain=brain, verified=False)
-        await restart_hermes()
-        return web.json_response(public_state())
+        return brain_applied(await restart_hermes())
 
 
 async def post_claude_token(request: web.Request) -> web.Response:
@@ -1821,8 +1829,7 @@ async def post_claude_token(request: web.Request) -> web.Response:
             return json_error(str(error) or "Claude sign-in failed. Sign in again.")
         _claude.clear()
         save_state(brain=brain, verified=False)
-        await restart_hermes()
-        return web.json_response(public_state())
+        return brain_applied(await restart_hermes())
 
 
 async def post_codex_token(request: web.Request) -> web.Response:
@@ -1852,8 +1859,7 @@ async def post_codex_token(request: web.Request) -> web.Response:
         except Exception as error:
             return json_error(str(error) or "ChatGPT sign-in failed. Sign in again.")
         save_state(brain=brain, verified=False)
-        await restart_hermes()
-        return web.json_response(public_state())
+        return brain_applied(await restart_hermes())
 
 
 def _session_id(payload: Any) -> str | None:
