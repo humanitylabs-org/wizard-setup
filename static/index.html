@@ -124,6 +124,9 @@
   .tag { margin-left: auto; font-size: 11px; color: var(--accent2); border: 1px solid #4a3f99; padding: 3px 8px; border-radius: 20px; white-space: nowrap; }
   .sub { margin-top: 16px; display: none; }
   .sub.show { display: block; }
+  /* The brain already connected (wizard-setup#14): its card says so; Keep goes back without a new sign-in. */
+  .brainopt.connected .choice > div > span { color: var(--ok); }
+  #wait2 { margin: 12px 0 0; text-align: center; }
   .code { font: 600 30px ui-monospace, "JetBrains Mono", monospace; letter-spacing: 4px; text-align: center;
     padding: 16px; border-radius: 12px; background: #0e0d16; border: 1px solid var(--line); margin: 10px 0 12px; user-select: all; }
   .note { color: var(--dim); font-size: 13px; line-height: 1.5; }
@@ -248,6 +251,8 @@
           <input id="claudeCode" type="password" placeholder="Paste the code Claude shows you" autocomplete="off" spellcheck="false">
           <button class="ghost hidden" id="claudeReopen" style="margin-top:6px;padding-top:6px;padding-bottom:6px">Open the sign-in page again</button>
         </div>
+        <!-- Moved into the connected brain's card (wizard-setup#14): a fresh sign-in, only when asked for. -->
+        <div class="sub" id="conn2"><button class="ghost" id="conn2Other" style="padding-top:4px;padding-bottom:4px;font-size:13px">Sign in with another account</button></div>
       </div>
     </div>
     <div id="moreBlock">
@@ -277,6 +282,7 @@
 
     <div class="err" id="err2"></div>
     <div class="actions"><button class="ghost" data-back="1">Back</button><button class="primary" id="next2" disabled>Connect</button></div>
+    <p class="note hidden" id="wait2" role="status" aria-live="polite"></p>
   </section>
 
   <!-- 3. Verify -->
@@ -456,7 +462,9 @@ function show(step, opts = {}) {
   if (!opts.follow && !preboot) api('/api/step', { method: 'POST', body: JSON.stringify({ step: String(step), by: ME }) }).then((s) => { followedAt = Math.max(followedAt, s.stepAt || 0) }).catch(() => {})
   // Following the other device to Waking: that device runs the check; this one shows it and its answer.
   if (step !== 3) waitExtras(false)
+  if (step === 2) brainStep(opts.fresh)
   if (step === 3 && opts.follow) wakingElsewhere()
+  else if (step === 3 && opts.keep && state.verified) awakeAgain()
   else if (step === 3) verify()
   if (step === 4) phoneEnter(); else phoneLeave()
 }
@@ -519,6 +527,18 @@ $$('.choice:not([data-app])').forEach((btn) => btn.addEventListener('click', () 
   $$('.choice:not([data-app])').forEach((b) => b.classList.toggle('sel', b === btn))
   // The chosen brain's card holds its details (try-wizard#317); the other cards close.
   $$('.brainopt').forEach((o) => o.classList.toggle('sel', o.contains(btn)))
+  if (brainKind !== anotherFor) anotherFor = null
+  // The brain already connected (wizard-setup#14): choosing it keeps it. No new sign-in, no restart.
+  if (keeping()) {
+    $$('.brainopt > .sub:not(#conn2)').forEach((sub) => sub.classList.remove('show'))
+    $('#conn2').classList.add('show')
+    $('#err2').textContent = ''
+    $('#next2').textContent = keepLabel(state.brain); $('#next2').disabled = false
+    stopCodex()
+    requestAnimationFrame(() => btn.closest('.brainopt')?.scrollIntoView({ block: 'nearest' }))
+    return
+  }
+  $('#conn2').classList.remove('show')
   $('#sub-chatgpt').classList.toggle('show', brainKind === 'chatgpt')
   $('#sub-claude').classList.toggle('show', brainKind === 'claude')
   $('#sub-apikey').classList.toggle('show', brainKind === 'apikey')
@@ -534,6 +554,63 @@ $$('.choice:not([data-app])').forEach((btn) => btn.addEventListener('click', () 
   // Keep the opened card (its code or key field) in view on a short window (try-wizard#273, #317).
   requestAnimationFrame(() => btn.closest('.brainopt')?.scrollIntoView({ block: 'nearest' }))
 }))
+
+// Back on the brain step with a brain already connected (wizard-setup#14: Change brain made the owner sign in to
+// Claude again). Its card says "Connected ✓ · <label>" and is chosen; the button keeps it and goes back to the
+// wake-up step, which shows its first words again when it already answered. "Sign in with another account" (or
+// "Use another key") in that card runs the usual sign-in. Not while WizardOS still installs (the Mac app keeps the
+// answers then), and not when setup sent the owner back because that brain was refused or out of usage (`fresh`).
+const BRAIN_NAMES = { claude: 'Claude', chatgpt: 'ChatGPT', apikey: 'your key', private: 'Tinfoil' }
+let connectedKind = null   // the connected brain's card on this brain step, or null
+let anotherFor = null      // the owner asked for another account of that brain
+function keeping() { return !!brainKind && brainKind === connectedKind && anotherFor !== brainKind }
+function keepLabel(brain) {
+  return brain?.kind === 'apikey' && brain.label ? `Keep ${brain.label}` : `Keep ${BRAIN_NAMES[brain?.kind] || 'this brain'}`
+}
+function brainStep(fresh) {
+  connectedKind = null; anotherFor = null
+  $('#conn2').classList.remove('show')
+  $$('.brainopt.connected').forEach((card) => {
+    card.classList.remove('connected')
+    const sub = card.querySelector('.choice > div > span')
+    if (sub && sub.dataset.was) sub.textContent = sub.dataset.was
+  })
+  const brain = state.brain
+  const kind = !fresh && !preboot && brain && BRAIN_NAMES[brain.kind] ? brain.kind : null
+  const btn = kind && $(`.choice[data-kind="${kind}"]`)
+  const card = btn && btn.closest('.brainopt')
+  if (!card || card.classList.contains('hidden') || card.closest('.choices.hidden, #moreBlock.hidden')) {
+    // Nothing to keep here: a card left chosen from before starts no sign-in until it is tapped.
+    if (brainKind && brainKind === kind) brainKind = null
+    return
+  }
+  connectedKind = kind
+  card.classList.add('connected')
+  const sub = btn.querySelector('div > span')
+  if (sub) { sub.dataset.was = sub.dataset.was || sub.textContent; sub.textContent = `Connected ✓ · ${brain.label || BRAIN_NAMES[kind]}` }
+  card.querySelector('.choice').after($('#conn2'))
+  $('#conn2Other').textContent = kind === 'apikey' || kind === 'private' ? 'Use another key' : 'Sign in with another account'
+  btn.click()
+}
+$('#conn2Other').addEventListener('click', () => {
+  anotherFor = connectedKind
+  const btn = connectedKind && $(`.choice[data-kind="${connectedKind}"]`)
+  if (btn) btn.click()
+})
+// While a brain is applied (wizard-setup#14): the sign-in, then a Hermes restart that can take minutes on a Mac.
+// One line under the button says what is happening for the whole wait, and says so when it is slow.
+const SLOW_START_MS = 90000
+let applyTimer = null, slowStart = false
+function slowWords() { return `${state.name || 'Your Wizard'} is taking longer than usual to start. Still trying…` }
+function applying(what) {
+  clearTimeout(applyTimer); applyTimer = null
+  const line = $('#wait2')
+  line.classList.toggle('hidden', !what)
+  line.textContent = what ? `Starting ${state.name || 'your Wizard'} with ${what}… this can take a minute or two.` : ''
+  if (what) applyTimer = setTimeout(() => { line.textContent = slowWords() }, SLOW_START_MS)
+}
+// The answer of a brain post: `starting` when Hermes wasn't back yet; the wake-up step then says so while it waits.
+function applied(s) { applying(null); slowStart = s?.starting === true }
 
 // The Mac app's sign-in window (its App/WizardSignIn.swift): Claude's and ChatGPT's sign-in open in a window of the
 // app, on top of setup, and the code comes back here by itself. Google sign-in, and "Open in browser instead", go to
@@ -612,13 +689,16 @@ $('#claudeReopen').addEventListener('click', () => {
 async function connectClaude() {
   const btn = $('#next2'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Connecting'
   const attempt = claudeAttempt
+  applying('Claude')
   try {
     state = await api('/api/brain/claude', { method: 'POST', body: JSON.stringify({ attempt, code: $('#claudeCode').value }) })
+    applied(state)
     claudeAttempt = null; $('#claudeCode').value = ''
     btn.textContent = 'Connect'
     show(3)
     return
   } catch (err) {
+    applying(null)
     $('#err2').textContent = err.message
     // A used or stale sign-in can't be finished: start a fresh one (the page opens again in the Mac browser).
     if (err.status === 409 && brainKind === 'claude') await queueCodex(startClaude, codexGeneration).catch(() => {})
@@ -683,8 +763,11 @@ async function pollCodex(attempt, generation) {
   const current = () => generation === codexGeneration && codexAttempt === attempt && brainKind === 'chatgpt'
   if (!current()) return
   let s
+  // The poll that sees the sign-in finish also restarts Hermes (minutes on a Mac): say so while it runs.
+  const slow = setTimeout(() => { if (current()) applying('ChatGPT') }, 2500)
   try { s = await api(`/api/brain/chatgpt?attempt=${encodeURIComponent(attempt)}`) }
   catch (err) {
+    clearTimeout(slow); applying(null)
     if (!current()) return
     if (err.status === 409) {
       $('#err2').textContent = 'This sign-in is no longer current. Try again.'
@@ -695,6 +778,7 @@ async function pollCodex(attempt, generation) {
     codexTimer = setTimeout(() => pollCodex(attempt, generation), 1500)
     return
   }
+  clearTimeout(slow); applying(null)
   if (!current() || s.attempt !== attempt) return
   if (s.status === 'waiting') {
     $('#codexNote').textContent = 'Your sign-in code:'
@@ -715,6 +799,7 @@ async function pollCodex(attempt, generation) {
     codexTimer = null
     signIn('close', { activate: true })
     $('#codexNote').textContent = 'Signed in.'
+    applied(s)
     show(3)
     return
   } else if (s.status === 'error' || s.status === 'idle' || s.status === 'cancelling') {
@@ -736,9 +821,11 @@ $('#tinfoilKey').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('
 
 $('#next2').addEventListener('click', async () => {
   $('#err2').textContent = ''
+  if (keeping()) { stopCodex(); slowStart = false; show(3, { keep: true }); return }
   if (brainKind === 'private') {
     const btn = $('#next2'); btn.disabled = true
     btn.innerHTML = '<span class="spinner"></span>Starting your private agent'
+    applying('Tinfoil')
     try {
       await stopCodex()
       // Setup makes the private agent with this key: itself without the box's private-first route (try-wizard#227),
@@ -746,10 +833,12 @@ $('#next2').addEventListener('click', async () => {
       const data = await api('/api/brain/private', { method: 'POST', body: JSON.stringify({ key: $('#tinfoilKey').value }) })
       $('#tinfoilKey').value = ''
       state = data
+      applied(data)
       btn.disabled = false; btn.textContent = 'Connect'
       show(3)
       return
     } catch (err) { $('#err2').textContent = err.message }
+    applying(null)
     btn.disabled = false; btn.textContent = 'Connect'
     return
   }
@@ -772,11 +861,13 @@ $('#next2').addEventListener('click', async () => {
     if (generation !== codexGeneration || kind !== brainKind) return
     // The Nous starter brain is gone from setup (try-wizard#208, James 30 Nov): ChatGPT or a key only.
     const body = { kind: 'apikey', provider: $('#provider').value, key: $('#key').value }
+    applying($('#provider').selectedOptions[0]?.textContent || 'your key')
     const connected = await api('/api/brain', { method: 'POST', body: JSON.stringify(body) })
+    applied(connected)
     if (generation !== codexGeneration || kind !== brainKind) return
     state = connected
     show(3)
-  } catch (err) { if (generation === codexGeneration) $('#err2').textContent = err.message }
+  } catch (err) { applying(null); if (generation === codexGeneration) $('#err2').textContent = err.message }
   if (generation === codexGeneration) { btn.disabled = false; btn.textContent = 'Connect' }
 })
 
@@ -786,7 +877,10 @@ async function verify() {
   $('#orb3').className = 'orb busy'; $('#reply').classList.add('hidden'); $('#err3').textContent = ''
   // One title for the whole wait and no Change brain while it runs (try-wizard#376): it comes back on a problem.
   $('#why3').classList.add('hidden'); $('#why3').open = false; $('#back3').classList.add('hidden')
-  $('#h3').textContent = `Getting ${state.name || 'your Wizard'} ready…`; $('#l3').textContent = ''
+  $('#h3').textContent = `Getting ${state.name || 'your Wizard'} ready…`
+  // Hermes wasn't back when the brain was saved (wizard-setup#14): say so; the check keeps waiting for it.
+  $('#l3').textContent = slowStart ? slowWords() : ''
+  slowStart = false
   $('#next3').textContent = 'Continue'; $('#next3').onclick = null; $('#next3').disabled = true
   waitExtras(true)
   try {
@@ -826,7 +920,7 @@ async function verify() {
       $('#l3').textContent = err.message
       $('#back3').classList.add('hidden')
       $('#next3').textContent = 'Choose another brain'; $('#next3').disabled = false
-      $('#next3').onclick = () => show(2)
+      $('#next3').onclick = () => show(2, { fresh: true })
       return
     }
     if (err.data?.detail) {
@@ -857,6 +951,13 @@ function wokeElsewhere() {
   $('#reply').textContent = state.verifyReply || ''; $('#reply').classList.toggle('hidden', !state.verifyReply)
   $('#next3').disabled = false
 }
+// Kept the brain it had (wizard-setup#14): awake as before, its first words again, no new check.
+function awakeAgain() {
+  wokeElsewhere()
+  $('#err3').textContent = ''; $('#why3').classList.add('hidden')
+  $('#next3').textContent = 'Continue'; $('#next3').onclick = null
+  $('#back3').classList.remove('hidden')
+}
 
 // While WizardOS still installs (try-wizard#341): the answers are kept; the Mac app opens the real wake-up check
 // as soon as WizardOS is ready. The brain can still be changed meanwhile.
@@ -882,7 +983,7 @@ function untilWords(iso) {
 // Out of usage (try-wizard#307): back to the brain step with a fresh sign-in for the same kind of account, so the
 // owner can use another one; Change brain (the other button) picks something else.
 function changeAccount(brain) {
-  show(2)
+  show(2, { fresh: true })
   const kind = brain?.kind === 'chatgpt' || brain?.kind === 'apikey' ? brain.kind : 'claude'
   const choice = $(`.choice[data-kind="${kind}"]`)
   if (choice) choice.click()
@@ -899,7 +1000,7 @@ function changeAccount(brain) {
 // The provider refused the key or the sign-in (try-wizard#218): back to the brain step, with the same choice open
 // and the key box empty, so the owner pastes the right key. Never shown as the Wizard's first words.
 function brainRefused(message, brain) {
-  show(2)
+  show(2, { fresh: true })
   if (brain?.kind === 'private') {
     const choice = $('.choice[data-kind="private"]')
     if (choice && brainKind !== 'private') choice.click()
