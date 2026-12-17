@@ -710,6 +710,10 @@ async function connectClaude() {
 // WizardOS's setup (James, 15 Dec 2026: it used to wait until setup finished). Only an older Mac app, which doesn't
 // say `chatgptEarly`, still keeps the choice and leaves the sign-in to WizardOS once it is ready.
 function chatgptDeferred() { return preboot && state.chatgptEarly !== true }
+// Miguel, 17 Dec 2026: on a Mac that offers it (`chatgptBrowser`), Sign in with ChatGPT is OpenAI's own login page in
+// the default browser: approve, and the Mac takes the sign-in back on its own (no code to type). The Mac falls back to
+// the device code itself when it can't take the callback.
+function chatgptBrowser() { return preboot && state.chatgptBrowser === true }
 function chatgptLater() {
   $('#codexNote').textContent = 'You sign in once setup finishes.'
   $('#codexCode').classList.add('hidden'); $('#codexHelp').classList.add('hidden'); $('#codexReopen').classList.add('hidden')
@@ -741,7 +745,7 @@ function queueCodex(action, generation) {
 }
 function startCodex() {
   const generation = invalidateCodex()
-  $('#codexNote').textContent = 'Getting a sign-in code…'
+  $('#codexNote').textContent = chatgptBrowser() ? 'Opening ChatGPT’s sign-in…' : 'Getting a sign-in code…'
   $('#codexCode').classList.add('hidden'); $('#codexHelp').classList.add('hidden'); $('#codexReopen').classList.add('hidden')
   return queueCodex(async () => {
     await cancelCodexAttempt()
@@ -749,7 +753,8 @@ function startCodex() {
     const attempt = newAttempt()
     codexAttempt = attempt
     sessionStorage.setItem('wizardCodexAttempt', attempt)
-    await api('/api/brain/chatgpt/start', { method: 'POST', body: JSON.stringify({ attempt, open: !signInWindow }) })
+    const browser = chatgptBrowser()
+    await api('/api/brain/chatgpt/start', { method: 'POST', body: JSON.stringify(browser ? { attempt, flow: 'browser', open: true } : { attempt, open: !signInWindow }) })
     if (generation !== codexGeneration) { await cancelCodexAttempt(); return }
     codexTimer = setTimeout(() => pollCodex(attempt, generation), 0)
   }, generation)
@@ -780,7 +785,12 @@ async function pollCodex(attempt, generation) {
   }
   clearTimeout(slow); applying(null)
   if (!current() || s.attempt !== attempt) return
-  if (s.status === 'waiting') {
+  if (s.status === 'waiting' && s.flow === 'browser') {
+    $('#codexNote').textContent = 'Sign in to ChatGPT in your browser.'
+    $('#codexHelp').textContent = s.openedOnMac === false ? 'Tap Open the sign-in page, then approve Wizard.' : 'Approve Wizard there. Setup carries on by itself.'
+    $('#codexCode').classList.add('hidden'); $('#codexHelp').classList.remove('hidden'); $('#codexReopen').classList.remove('hidden')
+    codexUserCode = null
+  } else if (s.status === 'waiting') {
     $('#codexNote').textContent = 'Your sign-in code:'
     $('#codexCode').textContent = s.userCode
     $('#codexCode').classList.remove('hidden'); $('#codexHelp').classList.remove('hidden'); $('#codexReopen').classList.remove('hidden')
@@ -813,6 +823,7 @@ async function pollCodex(attempt, generation) {
 }
 $('#codexReopen').addEventListener('click', () => {
   const attempt = codexAttempt
+  // The browser sign-in has no code: the Mac reopens OpenAI's page (/open answers with it).
   if (attempt && codexUserCode && signIn('open', { provider: 'chatgpt', url: 'https://auth.openai.com/codex/device', userCode: codexUserCode })) return
   if (attempt) api('/api/brain/chatgpt/open', { method: 'POST', body: JSON.stringify({ attempt }) }).catch(() => {})
 })
