@@ -61,7 +61,52 @@ def default_model(provider):
         # A new box starts on Opus (Miguel, 10 Dec 2026: "let's make Opus the first model they start with"): the newest
         # Opus Hermes lists (its list is newest first, Fable ahead of Opus), else Hermes' own first choice.
         return next((m for m in options if isinstance(m, str) and m.startswith("claude-opus-")), options[0])
+    if provider == "openai-codex":
+        return best_codex_model(options) or options[0]
     return options[0]
+
+
+# ChatGPT tiers, strongest first (Astra > Sol > Terra > Luna). Miguel, 17 Dec 2026: a ChatGPT-only Wizard starts on the
+# best model its plan lists ("GPT Astra 6.3" = gpt-6.3-astra), not Hermes' first fallback row.
+_CODEX_TIERS = ("astra", "sol", "terra", "luna")
+
+
+def _codex_rank(model):
+    """Sort key, strongest first: tier (Astra first), then newest version; -900k twins and unknown ids last."""
+    import re
+    hit = re.fullmatch(r"gpt-(\d+(?:\.\d+)*)-(astra|sol|terra|luna)", str(model).strip().lower())
+    if not hit:
+        return (1, 0, ())
+    version = [int(x) for x in hit.group(1).split(".")][:4]
+    return (0, _CODEX_TIERS.index(hit.group(2)), tuple(-x for x in version + [0] * (4 - len(version))))
+
+
+def best_codex_model(models):
+    """The strongest ChatGPT model in `models`: best tier, then newest version; never a -900k long-context twin."""
+    ranked = sorted((m.strip() for m in models or [] if isinstance(m, str) and m.strip()), key=_codex_rank)
+    return ranked[0] if ranked and _codex_rank(ranked[0])[0] == 0 else ""
+
+
+def codex_live_models(access_token=""):
+    """The ChatGPT models this sign-in's plan lists, from OpenAI's live catalog; [] when it can't be read."""
+    try:
+        from hermes_cli.codex_models import get_codex_model_ids
+        if not access_token:
+            from hermes_cli.auth_codex import resolve_codex_catalog_credentials
+            access_token, base_url = resolve_codex_catalog_credentials()
+        else:
+            base_url = None
+        if not access_token:
+            return []
+        return [m for m in get_codex_model_ids(access_token=access_token, base_url=base_url or None) or []
+                if isinstance(m, str) and m]
+    except Exception:
+        return []
+
+
+def codex_start_model(access_token=""):
+    """A new ChatGPT sign-in's first model: the strongest its plan lists live, else Hermes' known list's strongest."""
+    return best_codex_model(codex_live_models(access_token)) or default_model("openai-codex")
 
 
 def apikey():
@@ -170,7 +215,7 @@ def codex():
     tokens = _codex_exchange_authorization_code(issuer, CODEX_OAUTH_CLIENT_ID, code)
     _save_codex_tokens({"access_token": tokens.get("access_token", ""),
                         "refresh_token": tokens.get("refresh_token", "")}, _utc_now_z())
-    model = default_model("openai-codex")
+    model = codex_start_model(tokens.get("access_token", ""))
     set_model("openai-codex", _codex_base_url(), model)
     say({"status": "signed-in", "brain": {"kind": "chatgpt", "provider": "openai-codex", "model": model,
                                            "label": "ChatGPT account"}})
@@ -190,23 +235,26 @@ def codextoken():
     from hermes_cli.auth import _utc_now_z
     from hermes_cli.auth_codex import _codex_base_url, _save_codex_tokens
     _save_codex_tokens({"access_token": access, "refresh_token": refresh}, _utc_now_z())
-    model = default_model("openai-codex")
+    model = codex_start_model(access)
     set_model("openai-codex", _codex_base_url(), model)
     say({"kind": "chatgpt", "provider": "openai-codex", "model": model, "label": "ChatGPT account"})
 
 
 def codexmodels():
-    """Hermes' own ChatGPT model list for this sign-in (its catalog when it can reach it), preferred first."""
-    models = []
-    try:
-        from hermes_cli.codex_models import get_codex_model_ids
-        models = list(get_codex_model_ids())
-    except Exception:
-        pass
+    """Hermes' own ChatGPT model list for this sign-in (its live catalog when it can reach it), strongest first."""
+    models = codex_live_models()
+    if not models:
+        try:
+            from hermes_cli.codex_models import get_codex_model_ids
+            models = list(get_codex_model_ids())
+        except Exception:
+            pass
     if not models:
         from hermes_cli.models import _PROVIDER_MODELS
         models = list(_PROVIDER_MODELS.get("openai-codex") or [])
-    say({"models": [m for m in models if isinstance(m, str) and m]})
+    models = list(dict.fromkeys(m for m in models if isinstance(m, str) and m))
+    # Strongest first, so a plan that refuses one model falls to the next best, never straight to Luna.
+    say({"models": sorted(models, key=_codex_rank)})
 
 
 def usemodel():
