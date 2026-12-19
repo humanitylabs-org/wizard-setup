@@ -201,8 +201,9 @@
   <!-- try-wizard#341: shown only while the Mac app still installs WizardOS and answers this page itself. -->
   <div class="installline hidden" id="installLine" role="status"><div class="bar"><i id="installBar"></i></div><span id="installText"></span></div>
 
-  <!-- 1. Name -->
-  <section data-step="1">
+  <!-- 1. Name. Every card starts hidden: the page shows one once it knows where the owner is (wizard-os#1745: a load
+       drew Name first, a flash between the Mac's waiting card and WizardOS's). -->
+  <section data-step="1" class="hidden">
     <h1>Name your Wizard</h1>
     <p class="lead">Your own AI, on your Mac.</p>
     <div class="row">
@@ -963,7 +964,10 @@ function wokeElsewhere() {
   $('#next3').disabled = false
 }
 // Kept the brain it had (wizard-setup#14): awake as before, its first words again, no new check.
+// Also a page (re)loaded after the check answered (wizard-os#1745): the Mac window reloads its setup page, and a new
+// check there flashed "Getting <name> ready…" back between the wait and "is awake".
 function awakeAgain() {
+  waitExtras(false)
   wokeElsewhere()
   $('#err3').textContent = ''; $('#why3').classList.add('hidden')
   $('#next3').textContent = 'Continue'; $('#next3').onclick = null
@@ -1142,8 +1146,10 @@ $$('[data-back]').forEach((b) => b.addEventListener('click', () => {
   followedAt = state.stepAt || 0
   startedDone = state.done === true
   const shared = Number(state.step)
-  if (!preboot && state.step && reachable(shared)) show(shared, { here: true })
+  // Waking, already answered (wizard-os#1745): straight to "is awake" with its first words, no second check.
+  if (!preboot && state.step && reachable(shared)) show(shared, { here: true, keep: shared === 3 })
   else show(state.brain && state.verified ? 5 : state.brain ? 3 : state.name ? 2 : 1, { here: true })
+  if (current === 1) $('#name').focus()   // the card was hidden at load, so its autofocus didn't take
   if (!preboot) setInterval(follow, FOLLOW_MS)
   watchVoice()
 })()
