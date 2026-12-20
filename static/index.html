@@ -72,7 +72,13 @@
   button { font: inherit; cursor: pointer; border: 0; border-radius: 12px; padding: 13px 22px; font-size: 15px; font-weight: 600; }
   .primary { background: var(--accent); color: white; box-shadow: 0 8px 24px #8b6dff44; }
   .primary:disabled { opacity: .45; cursor: default; box-shadow: none; }
-  .ghost { background: transparent; color: var(--dim); padding-left: 0; }
+  /* Secondary buttons (wizard-setup#18): a soft fill and outline so Back / Change brain read as tappable next to the
+     solid primary action; at least 44 px tall, light label for contrast. */
+  .ghost { background: #ffffff0d; color: var(--text); border: 1px solid #3d3a5c; min-height: 44px; padding: 11px 20px;
+    transition: background .15s, border-color .15s; }
+  .ghost:hover { background: #ffffff1a; border-color: #5a5585; }
+  .ghost:active { background: #ffffff24; transform: translateY(1px); }
+  .ghost:focus-visible, .primary:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
   .choices { display: grid; gap: 12px; }
   #pfChoices + .note + #stdChoices { margin-top: 12px; }
   .choice { text-align: left; background: #0f0e18; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px;
@@ -250,10 +256,10 @@
           <p class="note" id="claudeHelp">Opening Claude's sign-in page…</p>
           <label for="claudeCode">Code from Claude</label>
           <input id="claudeCode" type="password" placeholder="Paste the code Claude shows you" autocomplete="off" spellcheck="false">
-          <button class="ghost hidden" id="claudeReopen" style="margin-top:6px;padding-top:6px;padding-bottom:6px">Open the sign-in page again</button>
+          <button class="ghost hidden" id="claudeReopen" style="margin-top:10px">Open the sign-in page again</button>
         </div>
         <!-- Moved into the connected brain's card (wizard-setup#14): a fresh sign-in, only when asked for. -->
-        <div class="sub" id="conn2"><button class="ghost" id="conn2Other" style="padding-top:4px;padding-bottom:4px;font-size:13px">Sign in with another account</button></div>
+        <div class="sub" id="conn2"><button class="ghost" id="conn2Other" style="font-size:14px">Sign in with another account</button></div>
       </div>
     </div>
     <div id="moreBlock">
