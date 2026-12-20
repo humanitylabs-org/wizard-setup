@@ -35,7 +35,7 @@ class ShortSetupPages(unittest.TestCase):
             self.assertLessEqual(len(line.split()), 12, line)
 
     def test_notes_outside_more_stay_short(self) -> None:
-        for step in ("1", "2", "3", "4", "5"):
+        for step in ("1", "2", "3", "4"):
             for note in re.findall(r'<p class="note[^"]*"[^>]*>(.*?)</p>', outside_more(section(step)), re.S):
                 self.assertLessEqual(words(note), 12, f"step {step}: {note}")
 
@@ -49,9 +49,10 @@ class ShortSetupPages(unittest.TestCase):
 
     def test_longer_words_are_kept_under_more(self) -> None:
         self.assertRegex(section("2"), r'<details class="more"><summary>More</summary><p>Make one under API Keys')
-        # Chat onboarding (Miguel, 10 Dec 2026): no first message here; the first chat opens on its scripted welcome.
-        self.assertNotIn('<details', section("5"))
-        self.assertNotIn('firstTask', section("5"))
+        # Chat onboarding (Miguel, 10 Dec 2026): no first message here; the first chat opens on its scripted welcome,
+        # and no "is ready" page before it (wizard-setup#19).
+        self.assertNotIn('data-step="5"', PAGE)
+        self.assertNotIn('firstTask', PAGE)
 
 
 

@@ -38,7 +38,9 @@ const shown = []
 let current = null, followedAt = 0, state = { name: '', brain: { kind: 'apikey' }, verified: true }
 let phoneMovedOn = false, wakingAway = false, preboot = false, brainKind = null
 const ME = 'me'
-function show(step, opts = {}) { if (viaPhone && step === 4) step = 5; current = step; shown.push([step, !!opts.follow]) }
+function show(step, opts = {}) { if (step === 4 || step === 5) step = 3; current = step; shown.push([step, !!opts.follow]) }
+const finished = []
+function finish(btn, err) { finished.push(current) }
 function setName() {}
 function wokeElsewhere() {}
 const nf = (status) => Object.assign(new Error('x'), { status })
@@ -70,9 +72,10 @@ await follow(); await tick(1000)
 const before = current
 answers = [{ setup: SETUP_KIND, step: '4', stepBy: 'me', stepAt: 1, phoneSeen: true }]
 await follow(); await tick(1500)
-console.log(JSON.stringify({ before, after: current }))
+console.log(JSON.stringify({ before, finished }))
 """)
-        self.assertEqual(out, {'before': 4, 'after': 5})
+        # Straight into the first chat, no "is ready" page first (wizard-setup#19).
+        self.assertEqual(out, {'before': 4, 'finished': [4]})
 
     def test_a_step_moved_on_the_other_device_shows_here(self):
         out = self.run_node("""
@@ -81,7 +84,7 @@ answers = [{ setup: SETUP_KIND, step: '4', stepBy: 'mac', stepAt: 6 }]
 await follow()
 console.log(JSON.stringify({ phoneStep: current, shown }))
 """)
-        self.assertEqual(out['phoneStep'], 5, "the Mac's phone step is this phone: on to Start chatting")
+        self.assertEqual(out['phoneStep'], 3, "the Mac's phone step is this phone: it shows \"is awake\" with Continue")
         self.assertTrue(all(follow for _, follow in out['shown']), 'a followed step is not posted back')
 
     def test_finished_on_the_other_device_opens_the_same_first_chat(self):
