@@ -228,7 +228,7 @@ class KeepBrainWiring(unittest.TestCase):
         self.assertIn("if (keeping()) { stopCodex(); slowStart = false; show(3, { keep: true }); return }", click)
         show = between('function show(step, opts = {}) {', '\n}\n')
         self.assertIn('if (step === 2) brainStep(opts.fresh)', show)
-        self.assertIn("else if (step === 3 && opts.keep && state.verified) awakeAgain()", show)
+        self.assertIn("if (step === 3 && (awake || opts.keep) && state.verified) awakeAgain()", show)
         self.assertIn('wokeElsewhere()', between('function awakeAgain() {', '\n}\n'))
 
     def test_refused_out_of_usage_and_no_plan_sign_in_again(self):

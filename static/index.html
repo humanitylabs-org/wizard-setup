@@ -202,7 +202,7 @@
 <main class="card">
   <div class="top">
     <img class="logo" src="static/wizard-mark-white.png" alt="Wizard" width="40" height="48">
-    <div class="dots"><i class="dot"></i><i class="dot"></i><i class="dot"></i><i class="dot"></i></div>
+    <div class="dots"><i class="dot"></i><i class="dot"></i><i class="dot"></i></div>
   </div>
   <!-- try-wizard#341: shown only while the Mac app still installs WizardOS and answers this page itself. -->
   <div class="installline hidden" id="installLine" role="status"><div class="bar"><i id="installBar"></i></div><span id="installText"></span></div>
@@ -320,16 +320,8 @@
     </div>
     <p class="stepno">2 · Connect</p>
     <div class="phonebox" id="phoneBox"></div>
-    <div class="actions"><button class="ghost" data-back="3">Back</button><button class="ghost" id="nextPhone">Skip for now</button></div>
-  </section>
-
-  <!-- 5. First chat -->
-  <section data-step="5" class="hidden">
-    <h1><span class="wname">Your Wizard</span> is ready</h1>
-    <!-- Chat onboarding (Miguel, 10 Dec 2026): the first chat says hello and walks through three quick steps itself. -->
-    <p class="lead">Your first chat shows you around in three quick steps.</p>
     <div class="err" id="err4"></div>
-    <div class="actions"><button class="ghost" data-back="4">Back</button><button class="primary" id="next4">Start chatting</button></div>
+    <div class="actions"><button class="ghost" data-back="3">Back</button><button class="ghost" id="nextPhone">Skip for now</button></div>
   </section>
 </main>
 
@@ -457,21 +449,21 @@ async function api(path, opts = {}) {
 let current = null         // the step this page shows
 let followedAt = 0         // the newest step move (stepAt) this page has shown
 function show(step, opts = {}) {
-  // On the phone the phone step is already done (it is this phone): forward goes on to Start chatting, Back goes to
-  // the step before it.
-  // No phone step in setup: the chat offers the phone afterwards. Forward goes on to Start chatting, Back before it.
-  if (step === 4) step = opts.back ? 3 : 5
+  // No phone step in setup: the chat offers the phone afterwards. No "is ready" step either (wizard-setup#19): Continue
+  // on "is awake" goes straight into the first chat (finish()). A step 4 or 5 still saved by an older page, or moved to
+  // on the other device, shows "is awake" with its Continue.
+  const awake = step === 4 || step === 5
+  if (awake) step = 3
   current = step
   $$('section').forEach((s) => s.classList.toggle('hidden', s.dataset.step !== String(step)))
-  const lit = step === 5 ? 4 : step
-  $$('.dot').forEach((d, i) => d.classList.toggle('on', i < lit))
+  $$('.dot').forEach((d, i) => d.classList.toggle('on', i < step))
   // Say where the owner is, so the other device follows (try-wizard#342). A step this page only followed is not news.
   if (!opts.follow && !preboot) api('/api/step', { method: 'POST', body: JSON.stringify({ step: String(step), by: ME }) }).then((s) => { followedAt = Math.max(followedAt, s.stepAt || 0) }).catch(() => {})
   // Following the other device to Waking: that device runs the check; this one shows it and its answer.
   if (step !== 3) waitExtras(false)
   if (step === 2) brainStep(opts.fresh)
-  if (step === 3 && opts.follow) wakingElsewhere()
-  else if (step === 3 && opts.keep && state.verified) awakeAgain()
+  if (step === 3 && (awake || opts.keep) && state.verified) awakeAgain()
+  else if (step === 3 && opts.follow) wakingElsewhere()
   else if (step === 3) verify()
   if (step === 4) phoneEnter(); else phoneLeave()
 }
@@ -950,7 +942,7 @@ async function verify() {
     $('#next3').onclick = () => verify()
   }
 }
-$('#next3').addEventListener('click', () => { if (!$('#next3').onclick) show(5) })
+$('#next3').addEventListener('click', () => { if (!$('#next3').onclick) finish($('#next3'), $('#err3')) })
 // Waking, while the other device runs the check (try-wizard#342): its answer shows here once the Wizard has it.
 let wakingAway = false
 function wakingElsewhere() {
@@ -1071,7 +1063,7 @@ const phone = WizPhoneConnect.create({
     next.textContent = done ? 'Continue' : 'Skip for now'
     next.className = done ? 'primary' : 'ghost'
     // The phone opened this Wizard: the Mac moves on by itself (try-wizard#342), once; Back here still stays.
-    if (done && current === 4 && !phoneMovedOn) { phoneMovedOn = true; setTimeout(() => { if (current === 4) show(5) }, 1500) }
+    if (done && current === 4 && !phoneMovedOn) { phoneMovedOn = true; setTimeout(() => { if (current === 4) finish($('#nextPhone'), $('#err4')) }, 1500) }
     $('#appIos').disabled = !apps.ios
     $('#appIosNote').textContent = apps.ios ? 'App Store' : 'Coming soon'
     showApk(pc.raw?.android_app)
@@ -1106,17 +1098,22 @@ $('#apkCopy').addEventListener('click', async () => {
 function phoneEnter() { phone.attach($('#phoneBox')); phone.refresh() }
 function phoneLeave() { /* the component stops polling once step 4 is hidden */ }
 $('#appIos').addEventListener('click', () => api('/api/phone/open', { method: 'POST', body: JSON.stringify({ kind: 'ios' }) }).catch(() => {}))
-$('#nextPhone').addEventListener('click', () => show(5))
+$('#nextPhone').addEventListener('click', () => finish($('#nextPhone'), $('#err4')))
 
-// 5. First chat
-$('#next4').addEventListener('click', async () => {
-  const btn = $('#next4'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Opening'
+// Into the first chat (wizard-setup#19): straight from the button pressed, no "is ready" page first. The first chat
+// opens on its scripted welcome (chat onboarding), so no first message from here. A failure shows on the same screen
+// and the button can be pressed again.
+let finishing = false
+async function finish(btn, err) {
+  if (finishing) return
+  finishing = true
+  const label = btn.textContent
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Opening'; err.textContent = ''
   try {
-    // No first message from here: the first chat opens on its scripted welcome (chat onboarding).
     const data = await api('/api/finish', { method: 'POST', body: JSON.stringify({}) })
     location.replace(data.target)
-  } catch (err) { $('#err4').textContent = err.message; btn.disabled = false; btn.textContent = 'Start chatting' }
-})
+  } catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = label; finishing = false }
+}
 
 // On the phone step, Back first closes the component's "connect another device" flow, like Back in Settings.
 $$('[data-back]').forEach((b) => b.addEventListener('click', () => {
@@ -1154,7 +1151,7 @@ $$('[data-back]').forEach((b) => b.addEventListener('click', () => {
   const shared = Number(state.step)
   // Waking, already answered (wizard-os#1745): straight to "is awake" with its first words, no second check.
   if (!preboot && state.step && reachable(shared)) show(shared, { here: true, keep: shared === 3 })
-  else show(state.brain && state.verified ? 5 : state.brain ? 3 : state.name ? 2 : 1, { here: true })
+  else show(state.brain ? 3 : state.name ? 2 : 1, { here: true, keep: true })
   if (current === 1) $('#name').focus()   // the card was hidden at load, so its autofocus didn't take
   if (!preboot) setInterval(follow, FOLLOW_MS)
   watchVoice()
@@ -1184,14 +1181,13 @@ async function follow() {
     if (s.tailscaleReady === true) $('#waitExtras').classList.add('ready')   // answered on another copy of the page
     if (current === 3 && wakingAway && s.verified) wokeElsewhere()
     // The phone opened this Wizard: the Mac's phone step is done and it moves on by itself, once (Back here stays).
-    if (!viaPhone && current === 4 && s.phoneSeen && !phoneMovedOn) { phoneMovedOn = true; setTimeout(() => { if (current === 4) show(5) }, 1500) }
+    if (!viaPhone && current === 4 && s.phoneSeen && !phoneMovedOn) { phoneMovedOn = true; setTimeout(() => { if (current === 4) finish($('#nextPhone'), $('#err4')) }, 1500) }
     followDraft(s.draft || {})
     const step = Number(s.step)
     if (s.step && s.stepBy !== ME && (s.stepAt || 0) > followedAt) {
       followedAt = s.stepAt
       if (String(step) !== String(current) && reachable(step)) {
-        if (viaPhone && step === 4) show(5, { follow: true })   // this phone is the device the phone step waits for
-        else show(step, { follow: true })
+        show(step, { follow: true })   // a step 4 or 5 shows "is awake" (no phone step, no "is ready" step)
       }
     }
   } catch (err) {
