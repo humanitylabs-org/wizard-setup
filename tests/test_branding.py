@@ -17,7 +17,10 @@ class Branding(unittest.TestCase):
         for name in ("wizard-mark-white.png", "wizard-icon-32.png"):
             self.assertIn('"static/' + name, html)
             self.assertTrue((STATIC / name).is_file())
-        self.assertIn('data-kind="chatgpt"><span class="ico">✦</span>', html)
+        # Robert's redesign (27 Dec 2026): each provider shows its own mark, drawn inline (no network, no emoji).
+        self.assertIn('data-kind="chatgpt"><span class="ico tile"><svg', html)
+        self.assertIn('data-kind="claude"><span class="ico"><svg', html)
+        self.assertNotIn('<span class="ico">✦</span>', html)
 
 
 if __name__ == "__main__":

@@ -249,7 +249,8 @@ class PageWhileInstalling(unittest.TestCase):
         # James, 15 Dec 2026: ChatGPT signs in right there, like Claude. The Mac app runs the device login and answers
         # the same start/poll calls; only an older Mac app (no `chatgptEarly`) keeps the deferred sign-in.
         self.assertIn("function chatgptDeferred() { return preboot && state.chatgptEarly !== true }", PAGE)
-        self.assertIn("if (brainKind === 'chatgpt' && chatgptDeferred()) chatgptLater()\n  else if (brainKind === 'chatgpt') startCodex()", PAGE)
+        # Robert, 27 Dec: no Connect to press; an older Mac app's deferred ChatGPT moves on at once.
+        self.assertIn("if (brainKind === 'chatgpt' && chatgptDeferred()) { chatgptLater(); $('#next2').click() }\n  else if (brainKind === 'chatgpt') startCodex()", PAGE)
         self.assertIn("if (brainKind === 'chatgpt' && chatgptDeferred()) {\n    try { state = await api('/api/brain/chatgpt/later'", PAGE)
         self.assertNotIn("&& preboot) chatgptLater()", PAGE)
         # The poll treats the Mac's answer like WizardOS's: signed-in moves on to the wait (verify -> waitForWizardOS).
@@ -257,8 +258,12 @@ class PageWhileInstalling(unittest.TestCase):
         self.assertIn("api(`/api/brain/chatgpt?attempt=${encodeURIComponent(attempt)}`)", poll)
         self.assertIn("show(3)", poll)
 
-    def test_portrait_goes_to_the_mac_as_text(self):
-        self.assertIn("JSON.stringify({ base64: b64 })", PAGE)
+    def test_name_step_has_no_portrait_prompt(self):
+        # Robert's redesign (27 Dec 2026): the name step is one instruction and the name field.
+        name = PAGE.split('<section data-step="1"', 1)[1].split('</section>', 1)[0]
+        self.assertIn('<h1 id="h1name">Give your Wizard a name</h1>', name)
+        self.assertNotIn('portrait', name.lower())
+        self.assertNotIn("$('#portrait')", PAGE)
 
     def test_setup_opens_the_brain_wizardos_refused_with_why(self):
         self.assertIn("asked.get('setup_error')", PAGE)
@@ -287,8 +292,15 @@ class PageWhileInstalling(unittest.TestCase):
         self.assertIn("$('#h3').after($('#installLine')); else $('main.card > .top').after($('#installLine'))", extras)
         self.assertIn('href="https://login.tailscale.com/start" target="_blank"', PAGE)
         # Miguel, 9 Dec: the same words as the desktop's phone sheet, safe for someone who never heard of Tailscale.
-        self.assertIn('Want to talk to <span class="wname">your Wizard</span> from your phone later?', PAGE)
-        self.assertIn("Create your free Tailscale account now. It's how your phone reaches <span class=\"wname\">your Wizard</span>, privately. Optional.", PAGE)
+        # Robert, 27 Dec 2026: an instruction, not a question, and plainly something that can wait.
+        self.assertIn('<p class="wc-title">Talk to <span class="wname">your Wizard</span> from your phone</p>', PAGE)
+        self.assertIn('Tailscale lets your phone connect privately to this Mac.<br>You can create your free account now or later.', PAGE)
+        self.assertNotIn('from your phone later?', PAGE)
+        # The orb: the looping animated PNG and its still, both bundled with the page (no network).
+        self.assertIn('<img class="orb busy" id="orb3" src="static/orb-loop.png"', PAGE)
+        self.assertIn("matchMedia('(prefers-reduced-motion: reduce)')", PAGE)
+        self.assertTrue((Path(__file__).resolve().parents[1] / 'static/orb-loop.png').is_file())
+        self.assertTrue((Path(__file__).resolve().parents[1] / 'static/orb-still.png').is_file())
         self.assertNotIn("While you wait", PAGE)
         self.assertNotIn("Get Wizard on your phone", PAGE)
         self.assertNotIn("WAIT_FACTS", PAGE)
