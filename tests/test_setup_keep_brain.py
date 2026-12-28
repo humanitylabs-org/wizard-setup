@@ -202,7 +202,7 @@ $('.choice[data-kind="claude"]').click(); out.freshTap = look()
 preboot = true; brainStep(false); out.preboot = look()
 """)
         self.assertEqual(out['fresh']['connected'], [])
-        self.assertEqual(out['fresh']['label'], 'Use your Claude plan.')
+        self.assertEqual(out['fresh']['label'], 'Use your existing Claude plan.')
         self.assertEqual(out['freshTap']['starts'], 1)   # refused: sign in again, as before
         self.assertEqual(out['preboot']['connected'], [])
 

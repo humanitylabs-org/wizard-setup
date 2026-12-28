@@ -443,7 +443,7 @@ class PageAndMacSwitch(unittest.TestCase):
         lead = re.search(r'<div class="choices hidden" id="pfChoices">(.*?)<p class="note hidden" id="pfNote"', self.html,
                          re.S).group(1)
         self.assertIn('data-kind="private"', lead)
-        self.assertIn("<b>Tinfoil</b>", lead)
+        self.assertIn("<b>Set up Private AI</b><span id=\"pfSub\">Pay as you go with Tinfoil.</span>", lead)
         self.assertIn('<span class="tag" id="pfTag">Recommended</span>', lead)
         self.assertNotIn("chatgpt", lead.lower())
         self.assertIn("Add Claude or ChatGPT later as a second agent.", self.html)
