@@ -437,7 +437,7 @@ async function pollVoice() {
   $('#installText').textContent = voiceLine(downloading, v.stage, voiceShown)
 }
 // Local voice runs on after the Wizard is awake (James walkthrough, 9 Dec): a bare 'a few minutes left' next to
-// '<name> is awake' read as the Wizard still loading, so this line always says what it is.
+// the setup card read as the Wizard still loading, so this line always says what it is.
 function voiceLine(downloading, stage, fraction) {
   const what = downloading ? 'Downloading local voice' : 'Setting up local voice'
   const left = etaWords(fraction)
@@ -490,9 +490,10 @@ async function api(path, opts = {}) {
 let current = null         // the step this page shows
 let followedAt = 0         // the newest step move (stepAt) this page has shown
 function show(step, opts = {}) {
-  // No phone step in setup: the chat offers the phone afterwards. No "is ready" step either (wizard-setup#19): Continue
-  // on "is awake" goes straight into the first chat (finish()). A step 4 or 5 still saved by an older page, or moved to
-  // on the other device, shows "is awake" with its Continue.
+  // No phone step in setup: the chat offers the phone afterwards. No "is ready" step (wizard-setup#19) and no "is awake"
+  // card either (Robert, 29 Dec 2026): once the brain answers, setup goes straight into the first chat (intoChat()),
+  // which opens on chat onboarding's welcome. A step 4 or 5 still saved by an older page, or moved to on the other
+  // device, goes the same way.
   const awake = step === 4 || step === 5
   if (awake) step = 3
   current = step
@@ -950,13 +951,10 @@ async function verify() {
   $('#next3').textContent = 'Continue'; $('#next3').onclick = null; $('#next3').disabled = true
   waitExtras(true)
   try {
-    const data = await api('/api/verify', { method: 'POST' }).finally(() => { waitExtras(false); $('#back3').classList.remove('hidden') })
-    setOrb('ok')
-    $('#h3').textContent = `${state.name || 'Your Wizard'} is awake`
-    $('#l3').textContent = ''   // the reply speaks for itself
-    $('#reply').textContent = data.reply; $('#reply').classList.remove('hidden')
-    $('#next3').disabled = false
+    await api('/api/verify', { method: 'POST' })
+    intoChat()
   } catch (err) {
+    waitExtras(false); $('#back3').classList.remove('hidden')   // Change brain comes back with the problem
     if (err.data?.brainRejected) { brainRefused(err.message, err.data.brain); return }
     setOrb('')
     if (err.data?.detail) { $('#why3Text').textContent = err.data.detail; $('#why3').classList.remove('hidden') }
@@ -1011,21 +1009,28 @@ function wakingElsewhere() {
 }
 function wokeElsewhere() {
   wakingAway = false
-  setOrb('ok')
-  $('#h3').textContent = `${state.name || 'Your Wizard'} is awake`
-  $('#l3').textContent = 'Its first words:'
-  $('#reply').textContent = state.verifyReply || ''; $('#reply').classList.toggle('hidden', !state.verifyReply)
-  $('#next3').disabled = false
+  intoChat()
 }
-// Kept the brain it had (wizard-setup#14): awake as before, its first words again, no new check.
-// Also a page (re)loaded after the check answered (wizard-os#1745): the Mac window reloads its setup page, and a new
-// check there flashed "Getting <name> ready…" back between the wait and "is awake".
+// Kept the brain it had (wizard-setup#14), or a page (re)loaded after the check answered (wizard-os#1745: the Mac
+// window reloads its setup page): no new check, straight into the first chat.
 function awakeAgain() {
-  waitExtras(false)
   wokeElsewhere()
-  $('#err3').textContent = ''; $('#why3').classList.add('hidden')
-  $('#next3').textContent = 'Continue'; $('#next3').onclick = null
-  $('#back3').classList.remove('hidden')
+}
+// The brain answered: no "<name> is awake" card (Robert, 29 Dec 2026, after a call with James). The "Getting <name>
+// ready…" card (Robert's screen 06, as drawn: no button) stays up while the first chat opens, and the chat greets the
+// owner with chat onboarding's welcome (the server's /api/finish). A failure to open it shows here, with Continue to
+// try again and Change brain. Either device may get here; /api/finish makes the first chat once for both.
+function intoChat() {
+  setOrb('busy'); $('#reply').classList.add('hidden'); $('#err3').textContent = ''
+  $('#why3').classList.add('hidden'); $('#back3').classList.add('hidden')
+  $('#h3').textContent = `Getting ${state.name || 'your Wizard'} ready…`; $('#l3').textContent = ''
+  const btn = $('#next3')
+  btn.textContent = 'Continue'; btn.onclick = null
+  waitExtras(true)
+  finish(btn, $('#err3')).then((ok) => {
+    if (ok || current !== 3) return
+    waitExtras(false); setOrb(''); $('#back3').classList.remove('hidden')
+  })
 }
 
 // While WizardOS still installs (try-wizard#341): the answers are kept; the Mac app opens the real wake-up check
@@ -1161,14 +1166,15 @@ $('#nextPhone').addEventListener('click', () => finish($('#nextPhone'), $('#err4
 // and the button can be pressed again.
 let finishing = false
 async function finish(btn, err) {
-  if (finishing) return
+  if (finishing) return true
   finishing = true
   const label = btn.textContent
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Opening'; err.textContent = ''
   try {
     const data = await api('/api/finish', { method: 'POST', body: JSON.stringify({}) })
     location.replace(data.target)
-  } catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = label; finishing = false }
+    return true
+  } catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = label; finishing = false; return false }
 }
 
 // On the phone step, Back first closes the component's "connect another device" flow, like Back in Settings.
@@ -1204,7 +1210,7 @@ $$('[data-back]').forEach((b) => b.addEventListener('click', () => {
   followedAt = state.stepAt || 0
   startedDone = state.done === true
   const shared = Number(state.step)
-  // Waking, already answered (wizard-os#1745): straight to "is awake" with its first words, no second check.
+  // Waking, already answered (wizard-os#1745): straight into the first chat, no second check.
   if (!preboot && state.step && reachable(shared)) show(shared, { here: true, keep: shared === 3 })
   else show(state.brain ? 3 : state.name ? 2 : 1, { here: true, keep: true })
   if (current === 1) $('#name').focus()   // the card was hidden at load, so its autofocus didn't take
@@ -1242,7 +1248,7 @@ async function follow() {
     if (s.step && s.stepBy !== ME && (s.stepAt || 0) > followedAt) {
       followedAt = s.stepAt
       if (String(step) !== String(current) && reachable(step)) {
-        show(step, { follow: true })   // a step 4 or 5 shows "is awake" (no phone step, no "is ready" step)
+        show(step, { follow: true })   // a step 4 or 5 goes into the first chat (no phone, "is ready" or "is awake" step)
       }
     }
   } catch (err) {

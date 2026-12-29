@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Continue on "<name> is awake" goes straight into the first chat (wizard-setup#19).
+"""No "<name> is awake" card: an answered brain goes straight into the first chat (Robert, 29 Dec 2026).
 
-After "<name> is awake" and Continue, the owner got one more page, "<name> is ready · Your first chat shows you around
-in three quick steps · Start chatting", before the first chat welcomed them again. Continue now opens the first chat
-itself (/api/finish); a failure shows on the same card and Continue can be pressed again; a step 4 or 5 saved by an
-older page shows "is awake" with its Continue.
+wizard-setup#19 removed the "<name> is ready" page after "is awake"; Robert (after a call with James) removed the
+"is awake" card too: once the wake-up check answers, the "Getting <name> ready…" card opens the first chat itself
+(/api/finish), where chat onboarding's welcome greets the owner. A failure to open it shows on the same card with
+Continue (try again) and Change brain; a step 4 or 5 saved by an older page goes the same way.
 
 The page's whole script runs in node on the real markup (the harness of test_setup_reload_awake.py).
 """
@@ -20,57 +20,42 @@ spec = importlib.util.spec_from_file_location('reload_awake', HERE / 'test_setup
 ra = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ra)
 
-AFTER = r"""
-;setTimeout(async () => {
-  answers['/api/finish'] = __FINISH__
-  if (__FINISH__ === null) globalThis.fetch = ((f) => async (url, opts = {}) => String(url).startsWith('/api/finish')
-    ? (calls.push('POST /api/finish'), { ok: false, status: 500, json: async () => ({ error: 'The first chat did not open. Try again.' }) })
-    : f(url, opts))(globalThis.fetch)
-  const before = shown()
-  $('#next3').click()
-  await new Promise((r) => setTimeout(r, 20))
-  console.log(JSON.stringify({ before, shown: shown(), calls, err3: $('#err3').textContent, next3: $('#next3').textContent,
-    next3Disabled: $('#next3').disabled, sections: body.querySelectorAll('section').map((s) => s.dataset.step),
-    dots: body.querySelectorAll('.dot').length }))
-}, 80)
-"""
-
 
 @unittest.skipUnless(shutil.which('node'), 'node not installed')
 class NoReadyStep(unittest.TestCase):
-    def run_page(self, state, finish):
-        script = ra.DOM + ra.HARNESS.replace('__MARKUP__', json.dumps(ra.main_markup())).replace(
-            '__STATE__', json.dumps(state)).replace('__SCRIPT__', ra.SCRIPT) + AFTER.replace('__FINISH__', json.dumps(finish))
-        res = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=30)
-        self.assertEqual(res.returncode, 0, res.stderr)
-        return json.loads(res.stdout.strip().splitlines()[-1])
+    TARGET = ra.ReloadAfterTheCheck.TARGET
+    WOKE = ra.ReloadAfterTheCheck.WOKE
 
-    TARGET = {'target': '/wizard-os-home/?session=wizard_1'}
+    def run_page(self, state, finish=TARGET):
+        return ra.ReloadAfterTheCheck.load(self, state, finish)
 
-    def test_continue_on_awake_opens_the_first_chat(self):
-        out = self.run_page(ra.ReloadAfterTheCheck.WOKE, self.TARGET)
-        self.assertEqual(out['before'], ['3'])
+    def test_an_answered_brain_opens_the_first_chat_with_no_awake_card(self):
+        out = self.run_page(self.WOKE)
+        self.assertEqual(out['shown'], ['3'])
+        self.assertNotIn('is awake', out['h3'])
         self.assertIn('POST /api/finish', out['calls'])
         self.assertIn('replace /wizard-os-home/?session=wizard_1', out['calls'])
         self.assertNotIn('"step":"5"', json.dumps(out['calls']))
 
-    def test_there_is_no_is_ready_page(self):
-        out = self.run_page(ra.ReloadAfterTheCheck.WOKE, self.TARGET)
-        self.assertNotIn('5', out['sections'])
-        self.assertEqual(out['dots'], 3)
+    def test_there_is_no_is_ready_or_is_awake_card_in_the_markup(self):
+        page = (HERE.parent / 'static/index.html').read_text()
+        self.assertNotIn('data-step="5"', page)
+        self.assertNotIn("is awake`", page, 'the "<name> is awake" title is gone (Robert, 29 Dec 2026)')
 
-    def test_a_failure_shows_on_the_awake_card_and_continue_works_again(self):
-        out = self.run_page(ra.ReloadAfterTheCheck.WOKE, None)
+    def test_a_failure_to_open_the_chat_shows_on_the_card_with_continue_and_change_brain(self):
+        out = self.run_page(self.WOKE, None)
         self.assertEqual(out['shown'], ['3'])
         self.assertEqual(out['err3'], 'The first chat did not open. Try again.')
-        self.assertEqual((out['next3'], out['next3Disabled']), ('Continue', False))
+        self.assertEqual((out['next3Text'], out['next3'], out['next3Hidden']), ('Continue', False, False))
+        self.assertFalse(out['back3Hidden'], 'Change brain stays reachable when the chat does not open')
         self.assertFalse(any(c.startswith('replace') for c in out['calls']))
 
-    def test_a_step_5_saved_by_an_older_page_shows_awake(self):
+    def test_a_step_4_or_5_saved_by_an_older_page_opens_the_chat(self):
         for step in ('4', '5'):
-            out = self.run_page({**ra.ReloadAfterTheCheck.WOKE, 'step': step}, self.TARGET)
-            self.assertEqual(out['before'], ['3'], step)
+            out = self.run_page({**self.WOKE, 'step': step})
+            self.assertEqual(out['shown'], ['3'], step)
             self.assertNotIn('POST /api/verify', out['calls'], 'a second wake-up check ran')
+            self.assertIn('replace /wizard-os-home/?session=wizard_1', out['calls'], step)
 
 
 if __name__ == '__main__':
